@@ -13,6 +13,7 @@ pub(crate) mod hits;
 mod hover;
 mod input;
 mod lifecycle;
+pub(crate) mod local_complete;
 pub(crate) mod lsp;
 pub(crate) mod preview;
 mod release_notes;
@@ -350,6 +351,8 @@ pub enum UserEvent {
     FolderListed,
     /// 后台为链接地址的补全读好了一个目录。
     LinkFolderListed,
+    /// The Java class index for local completion was built in the background.
+    JavaIndexed,
     /// 后台启动好了对一个目录的监视，或者没能启动。
     WatcherStarted,
     /// 到远端主机的连接意外中断。
@@ -795,6 +798,8 @@ pub struct App {
     pub editor: Editor,
     /// 本窗口的语言服务器和文档同步状态。
     pub(crate) lsp: lsp::Manager,
+    /// Completion without a language server: Java and snippets.
+    pub(crate) local: local_complete::LocalComplete,
     /// 终端面板（终端模块）。
     pub(crate) terminal: terminal::TerminalPanel,
     /// 当前目录的运行配置。
@@ -1054,6 +1059,7 @@ impl App {
             UserEvent::RemoteListed => self.poll_remote_listings(),
             UserEvent::FolderListed => self.poll_folder_levels(),
             UserEvent::LinkFolderListed => self.poll_link_folders(),
+            UserEvent::JavaIndexed => self.poll_java_index(),
             UserEvent::WatcherStarted => self.poll_watchers(),
             UserEvent::FormatPlanned => self.poll_formatting(),
             UserEvent::ToolsPlanned => self.poll_tool_plans(),

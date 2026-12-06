@@ -3358,6 +3358,7 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "winc-backend",
+ "winc-complete",
  "winc-config",
  "winc-core",
  "winc-editor",
@@ -3385,6 +3386,17 @@ version = "0.0.0"
 dependencies = [
  "libc",
  "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "winc-complete"
+version = "0.0.0"
+dependencies = [
+ "ignore",
+ "miniz_oxide 0.9.1",
+ "roxmltree",
+ "tempfile",
+ "winc-config",
 ]
 
 [[package]]
