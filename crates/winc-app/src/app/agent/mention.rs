@@ -129,6 +129,26 @@ impl App {
         self.request_redraw();
     }
 
+    /// Pastes an image on the clipboard (when it holds no text) into the message box: saved as a
+    /// PNG file and attached as `@path`, sent as an image to agents that take images.
+    pub(in crate::app) fn paste_agent_image(&mut self) -> bool {
+        if self.clipboard_text().is_some_and(|t| !t.is_empty()) {
+            return false;
+        }
+        let Some(image) = self.clipboard.image() else {
+            return false;
+        };
+        use crate::app::terminal::local_paste::{paste_dir, save};
+        match save(&paste_dir(), image) {
+            Ok(path) => {
+                let text = format!("@{} ", path.to_string_lossy());
+                self.edit_field(|field| field.insert(&text));
+            }
+            Err(error) => self.agent.error = Some(error.to_string()),
+        }
+        true
+    }
+
     /// Hides the list until the word changes.
     pub(in crate::app) fn dismiss_agent_mentions(&mut self) {
         self.agent.mentions.clear();

@@ -165,8 +165,6 @@ pub struct Agent {
     session: Option<String>,
     auth_methods: Vec<String>,
     tried_auth: bool,
-    /// Whether the agent accepts embedded file contents in prompts.
-    embedded_context: bool,
     /// Commands the agent runs through Winc.
     terminals: Terminals,
     /// `terminal/wait_for_exit` requests not answered yet: request id and terminal.
@@ -219,7 +217,6 @@ impl Agent {
             session: None,
             auth_methods: Vec::new(),
             tried_auth: false,
-            embedded_context: false,
             terminals: Terminals::default(),
             waiting: Vec::new(),
             wake,
@@ -272,16 +269,8 @@ impl Agent {
             ("text", Json::String(text.into())),
         ])];
         for path in files {
-            let name = path
-                .file_name()
-                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-            blocks.push(Json::object([
-                ("type", Json::String("resource_link".into())),
-                ("uri", Json::String(file_uri(path))),
-                ("name", Json::String(name)),
-            ]));
+            blocks.push(self.file_block(path));
         }
-        let _ = self.embedded_context;
         self.thread.push_user(text);
         let params = Json::object([
             ("sessionId", Json::String(session)),
@@ -289,6 +278,43 @@ impl Agent {
         ]);
         self.request("session/prompt", params, Pending::Prompt);
         self.state = State::Busy;
+    }
+
+    /// The prompt block for an attached file: an image when the agent takes images, the file's
+    /// text when it takes embedded context, otherwise a link it reads itself.
+    fn file_block(&self, path: &Path) -> Json {
+        let uri = file_uri(path);
+        let name = path
+            .file_name()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        let image = image_mime(path).filter(|_| self.capabilities.image);
+        if let Some(mime) = image
+            && let Ok(bytes) = std::fs::read(path)
+            && bytes.len() <= MAX_EMBED * 8
+        {
+            return Json::object([
+                ("type", Json::String("image".into())),
+                ("data", Json::String(base64(&bytes))),
+                ("mimeType", Json::String(mime.into())),
+                ("uri", Json::String(uri)),
+            ]);
+        }
+        if self.capabilities.embedded_context
+            && let Ok(bytes) = std::fs::read(path)
+            && bytes.len() <= MAX_EMBED
+            && let Ok(text) = String::from_utf8(bytes)
+        {
+            let resource = Json::object([("uri", Json::String(uri)), ("text", Json::String(text))]);
+            return Json::object([
+                ("type", Json::String("resource".into())),
+                ("resource", resource),
+            ]);
+        }
+        Json::object([
+            ("type", Json::String("resource_link".into())),
+            ("uri", Json::String(uri)),
+            ("name", Json::String(name)),
+        ])
     }
 
     /// Stops the current turn. The agent still ends the turn, with stop reason `cancelled`.
@@ -624,7 +650,6 @@ impl Agent {
                     }
                 });
                 self.capabilities = Capabilities::read(result.get("agentCapabilities"));
-                self.embedded_context = self.capabilities.embedded_context;
                 self.auth_methods = result
                     .get("authMethods")
                     .and_then(Json::as_array)
@@ -803,4 +828,41 @@ fn exit_json(exit: &Exit) -> Json {
             exit.signal.clone().map_or(Json::Null, Json::String),
         ),
     ])
+}
+
+/// The largest text file embedded in a prompt (images may be eight times this).
+const MAX_EMBED: usize = 512 * 1024;
+
+/// The MIME type of an image file, judged by its extension.
+fn image_mime(path: &Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    Some(match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        _ => return None,
+    })
+}
+
+/// Standard base64 with padding.
+pub(crate) fn base64(bytes: &[u8]) -> String {
+    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
+        let n = u32::from(b[0]) << 16 | u32::from(b[1]) << 8 | u32::from(b[2]);
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(ABC[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
 }

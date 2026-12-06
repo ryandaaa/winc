@@ -158,3 +158,12 @@ fn terminal_collects_output_and_exit() {
         Some("sh -c echo one; echo two >&2; exit 3")
     );
 }
+
+#[test]
+fn base64_pads() {
+    use crate::client::base64;
+    assert_eq!(base64(b""), "");
+    assert_eq!(base64(b"f"), "Zg==");
+    assert_eq!(base64(b"fo"), "Zm8=");
+    assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+}
