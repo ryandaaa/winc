@@ -64,16 +64,14 @@ pub(crate) struct Review {
 /// A clickable spot in the panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentHit {
-    /// Open or close the agent dropdown.
-    Picker,
-    /// An agent in the dropdown (index into [`agent_choices`]).
+    /// Open or close a dropdown.
+    Open(Picker),
+    /// An item of the open dropdown.
     Choose(usize),
     /// Send the message.
     Send,
     /// Stop the running turn.
     Stop,
-    /// Switch to the next mode.
-    Mode,
     /// Turn following on or off.
     Follow,
     /// Stop the agent and start over.
@@ -82,6 +80,8 @@ pub enum AgentHit {
     Permission(usize),
     /// Open the first location of a tool call (entry index).
     Tool(usize),
+    /// Show or hide the details of a tool call (entry index).
+    Expand(usize),
     /// Compare the old and new text of a written file (review index).
     Review(usize),
     /// Keep the agent's change (review index).
@@ -90,6 +90,21 @@ pub enum AgentHit {
     Reject(usize),
     /// Keep every change.
     AcceptAll,
+    /// A link in a message (index into the panel's targets).
+    Link(usize),
+    /// A choice the agent offered (index into the panel's targets): sends it.
+    Answer(usize),
+}
+
+/// A dropdown of the message box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Picker {
+    /// The agent to talk to.
+    Agent,
+    /// The agent's mode (ask, code, …).
+    Mode,
+    /// The model the agent uses.
+    Model,
 }
 
 /// The state of the agent panel.
@@ -126,8 +141,14 @@ pub(crate) struct AgentPanel {
     pub(crate) hits: Vec<(Rect, AgentHit)>,
     /// The agent the next conversation starts with (index into [`agent_choices`]).
     pub(crate) choice: usize,
-    /// The agent dropdown is open.
-    pub(crate) picker: bool,
+    /// Tool calls (ids) shown the other way round from their default: details hidden, except
+    /// for failed calls.
+    pub(crate) toggled: std::collections::HashSet<String>,
+    /// Link addresses and choice texts of the last frame; [`AgentHit::Link`] and
+    /// [`AgentHit::Answer`] index into it.
+    pub(crate) targets: Vec<String>,
+    /// The open dropdown.
+    pub(crate) picker: Option<Picker>,
     /// The first message, sent once the agent has started.
     pub(crate) queued: Option<String>,
     /// The caret of the message box at the last frame, for the input method.
@@ -154,7 +175,9 @@ impl Default for AgentPanel {
             hits: Vec::new(),
             caret: None,
             choice: 0,
-            picker: false,
+            picker: None,
+            targets: Vec::new(),
+            toggled: std::collections::HashSet::new(),
             queued: None,
         }
     }
@@ -190,6 +213,11 @@ pub(crate) fn agent_choices() -> Vec<(String, Launch)> {
         }
     }
     list
+}
+
+/// Whether the details of `tool` show.
+pub(crate) fn tool_expanded(panel: &AgentPanel, tool: &winc_acp::ToolCall) -> bool {
+    (tool.status == winc_acp::Status::Failed) != panel.toggled.contains(&tool.id)
 }
 
 impl App {
@@ -335,7 +363,7 @@ impl App {
 
     /// Picks agent `index` in the dropdown; a running agent of another kind is replaced.
     pub(in crate::app) fn choose_agent(&mut self, index: usize) {
-        self.agent.picker = false;
+        self.agent.picker = None;
         let changed = index != self.agent.choice;
         self.agent.choice = index;
         if changed && self.agent.agent.is_some() {
@@ -470,20 +498,28 @@ impl App {
         self.request_redraw();
     }
 
-    /// Switches the agent to its next mode.
-    pub(in crate::app) fn next_agent_mode(&mut self) {
+    /// Picks item `index` of the open dropdown.
+    pub(in crate::app) fn pick_agent_item(&mut self, index: usize) {
+        let picker = self.agent.picker.take();
+        if picker == Some(Picker::Agent) {
+            return self.choose_agent(index);
+        }
         let Some(agent) = &mut self.agent.agent else {
             return;
         };
-        let modes = agent.modes();
-        if modes.is_empty() {
-            return;
+        match picker {
+            Some(Picker::Mode) => {
+                if let Some(id) = agent.modes().get(index).map(|m| m.id.clone()) {
+                    agent.set_mode(&id);
+                }
+            }
+            Some(Picker::Model) => {
+                if let Some(id) = agent.thread.models.get(index).map(|m| m.id.clone()) {
+                    agent.set_model(&id);
+                }
+            }
+            _ => {}
         }
-        let at = (agent.thread.mode.as_ref())
-            .and_then(|m| modes.iter().position(|x| &x.id == m))
-            .map_or(0, |i| (i + 1) % modes.len());
-        let id = modes[at].id.clone();
-        agent.set_mode(&id);
         self.request_redraw();
     }
 

@@ -234,6 +234,31 @@ impl Agent {
         self.thread.mode = Some(id.to_owned());
     }
 
+    /// Switches the session to the model `id`.
+    pub fn set_model(&mut self, id: &str) {
+        let Some(session) = self.session.clone() else {
+            return;
+        };
+        match self.thread.model_option.clone() {
+            Some(option) => {
+                let params = Json::object([
+                    ("sessionId", Json::String(session)),
+                    ("configId", Json::String(option)),
+                    ("value", Json::String(id.into())),
+                ]);
+                self.request("session/set_config_option", params, Pending::SetMode);
+            }
+            None => {
+                let params = Json::object([
+                    ("sessionId", Json::String(session)),
+                    ("modelId", Json::String(id.into())),
+                ]);
+                self.request("session/set_model", params, Pending::SetMode);
+            }
+        }
+        self.thread.model = Some(id.to_owned());
+    }
+
     /// Answers a permission request with the chosen option, or `None` for cancelled.
     pub fn answer_permission(&mut self, id: Json, option: Option<&str>) {
         let outcome = match option {
@@ -445,22 +470,7 @@ impl Agent {
                     .get("sessionId")
                     .and_then(Json::as_str)
                     .map(str::to_owned);
-                if let Some(modes) = result.get("modes") {
-                    self.thread.mode = modes
-                        .get("currentModeId")
-                        .and_then(Json::as_str)
-                        .map(str::to_owned);
-                    self.thread.modes = modes
-                        .get("availableModes")
-                        .and_then(Json::as_array)
-                        .unwrap_or(&[])
-                        .iter()
-                        .map(|m| Mode {
-                            id: str_field(m, "id"),
-                            name: str_field(m, "name"),
-                        })
-                        .collect();
-                }
+                self.thread.read_session(result);
                 if self.session.is_some() {
                     self.state = State::Ready;
                     events.push(Event::Ready);

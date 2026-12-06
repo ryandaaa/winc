@@ -10,7 +10,7 @@ const TOOL_ROW: f32 = 30.0;
 /// The height of a line of tool output.
 const OUTPUT_LINE: f32 = 17.0;
 /// The most output lines shown for a tool call.
-const OUTPUT_MAX: usize = 6;
+const OUTPUT_MAX: usize = 20;
 
 /// Lays out the conversation in `area` (only its x and width count) from `top`; draws it when
 /// `hits` is given. Returns the height used.
@@ -20,6 +20,7 @@ pub(super) fn layout(
     area: Rect,
     top: f32,
     mut hits: Option<&mut Vec<(Rect, AgentHit)>>,
+    list: &mut Vec<String>,
 ) -> f32 {
     let Some(agent) = &app.agent.agent else {
         return 0.0;
@@ -46,14 +47,22 @@ pub(super) fn layout(
                 y += h + GAP;
             }
             Entry::Agent(text) => {
-                let lines = wrap(frame, size, text.trim(), area.w);
-                if draw {
-                    for (i, line) in lines.iter().enumerate() {
-                        let row = Rect::new(area.x, y + i as f32 * LINE, area.w, LINE);
-                        ui_text(frame, app, row.x, row, line, p.text, clip);
-                    }
-                }
-                y += lines.len() as f32 * LINE + GAP;
+                // Choices are answerable only in the last message, once the turn is over.
+                let last = index + 1 == agent.thread.entries.len();
+                let choices = last && !agent.busy() && app.agent.permission.is_none();
+                let mut targets = super::markdown::Targets {
+                    list: &mut *list,
+                    hits: hits.as_deref_mut(),
+                };
+                y += super::markdown::layout(
+                    app,
+                    frame,
+                    area,
+                    y,
+                    text.trim(),
+                    choices,
+                    &mut targets,
+                ) + GAP;
             }
             Entry::Thought(text) => {
                 let mut lines = wrap(frame, small, text.trim(), area.w - 16.0);
@@ -206,7 +215,11 @@ fn tool_card(
     let p = &*app.palette;
     let clip = app.agent.feed;
     let small = app.fonts.ui_small;
-    let output: Vec<&str> = tool.text.trim_end().lines().collect();
+    let expanded = crate::app::agent::tool_expanded(&app.agent, tool);
+    let output: Vec<&str> = match expanded {
+        true => tool.text.trim_end().lines().collect(),
+        false => Vec::new(),
+    };
     let skipped = output.len().saturating_sub(OUTPUT_MAX);
     let output = &output[skipped..];
     let reviews: Vec<usize> = (app.agent.reviews.iter().enumerate())
@@ -225,11 +238,27 @@ fn tool_card(
     frame.rect_clipped(card, 8.0, p.border, clip);
     frame.rect_clipped(card.inset(1.0, 1.0), 7.0, p.editor_bg, clip);
     let head = Rect::new(card.x, y, card.w, TOOL_ROW);
-    if app.pointer.hover == Hover::Agent(AgentHit::Tool(index)) {
-        frame.rect_corners(head.inset(1.0, 1.0), [7.0, 7.0, 0.0, 0.0], p.hover, clip);
+    let hover_head = matches!(app.pointer.hover, Hover::Agent(AgentHit::Expand(i) | AgentHit::Tool(i)) if i == index);
+    let has_details = !tool.text.trim().is_empty();
+    if hover_head && has_details {
+        let bottom = if h > TOOL_ROW { 0.0 } else { 7.0 };
+        frame.rect_corners(
+            head.inset(1.0, 1.0),
+            [7.0, 7.0, bottom, bottom],
+            p.hover,
+            clip,
+        );
     }
     let cy = center(head).1;
-    tool_icon(frame, tool.kind, (head.x + 16.0, cy), p.text_muted, clip);
+    if has_details {
+        let direction = if expanded {
+            icons::Direction::Down
+        } else {
+            icons::Direction::Right
+        };
+        icons::chevron(frame, (head.x + 13.0, cy), 6.0, direction, p.text_dim, clip);
+    }
+    tool_icon(frame, tool.kind, (head.x + 30.0, cy), p.text_muted, clip);
     // The right end: +added −removed, then the status mark.
     let mut right = head.right() - 16.0;
     status_mark(app, frame, tool.status, (right, cy), clip);
@@ -249,10 +278,27 @@ fn tool_card(
         ui_text_small(frame, app, right, head, &plus, p.git_added, clip);
         right -= 8.0;
     }
-    let title_x = head.x + 30.0;
+    // Opening the file the call is about.
+    if !tool.locations.is_empty() || !tool.diffs.is_empty() {
+        let button = Rect::new(
+            right - BUTTON + 4.0,
+            head.y + (head.h - BUTTON + 4.0) / 2.0,
+            BUTTON - 4.0,
+            BUTTON - 4.0,
+        );
+        let hovered = app.pointer.hover == Hover::Agent(AgentHit::Tool(index));
+        draw_button(frame, p, button, clip, hovered, false);
+        let color = if hovered { p.text } else { p.text_dim };
+        icons::external(frame, center(button), color, clip);
+        hits.push((button, AgentHit::Tool(index)));
+        right = button.x - 6.0;
+    }
+    let title_x = head.x + 44.0;
     let title = ellipsize(frame, &tool.title, small, (right - title_x).max(0.0));
     ui_text_small(frame, app, title_x, head, &title, p.text, clip);
-    hits.push((head, AgentHit::Tool(index)));
+    if has_details {
+        hits.push((head, AgentHit::Expand(index)));
+    }
 
     let mut y = head.bottom();
     if !output.is_empty() {

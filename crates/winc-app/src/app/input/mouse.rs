@@ -172,6 +172,9 @@ impl App {
             return;
         }
         self.dismiss_lsp_tooltip();
+        if !self.covered_by_overlay(x, y) && self.agent_wheel(delta) {
+            return;
+        }
         // 在文件中查找的对话框（或辅助栏的「搜索」）在鼠标下、上面没有盖着别的东西时才交给它：
         // 设置、对话框、提示框、菜单和命令面板都在它上面。
         let search =

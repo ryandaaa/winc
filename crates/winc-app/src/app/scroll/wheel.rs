@@ -181,7 +181,7 @@ impl App {
     ///
     /// 用于没有手势信息的来源（触摸滚动）；窗口的滚轮事件经 [`Self::scroll_by_wheel`] 处理。
     pub(in crate::app) fn on_wheel(&mut self, delta: MouseScrollDelta) {
-        if self.lsp_tip_wheel(delta) || self.agent_wheel(delta) {
+        if self.lsp_tip_wheel(delta) {
             return;
         }
         self.dismiss_lsp_tooltip();

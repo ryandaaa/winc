@@ -11,7 +11,7 @@ impl App {
     pub(in crate::app) fn on_key_agent(&mut self, event: &KeyEvent, base: &str, cmd: bool) {
         let shift = self.pointer.modifiers.shift_key();
         match &event.logical_key {
-            Key::Named(NamedKey::Escape) if self.agent.picker => self.agent.picker = false,
+            Key::Named(NamedKey::Escape) if self.agent.picker.is_some() => self.agent.picker = None,
             Key::Named(NamedKey::Enter) if self.agent.permission.is_some() && !shift => {
                 let allow = (self.agent.permission.as_ref())
                     .and_then(|r| r.options.iter().position(|o| o.allows()))
@@ -57,8 +57,9 @@ impl App {
         }
         self.focus = Focus::Agent;
         let target = hit(&self.agent.hits, x, y);
-        if self.agent.picker && !matches!(target, Some(AgentHit::Picker | AgentHit::Choose(_))) {
-            self.agent.picker = false;
+        let in_picker = matches!(target, Some(AgentHit::Open(_) | AgentHit::Choose(_)));
+        if self.agent.picker.is_some() && !in_picker {
+            self.agent.picker = None;
             self.request_redraw();
             return true;
         }
@@ -68,19 +69,32 @@ impl App {
             return true;
         }
         match target {
-            Some(AgentHit::Picker) => self.agent.picker = !self.agent.picker,
-            Some(AgentHit::Choose(index)) => self.choose_agent(index),
+            Some(AgentHit::Open(picker)) => {
+                self.agent.picker = (self.agent.picker != Some(picker)).then_some(picker);
+            }
+            Some(AgentHit::Choose(index)) => self.pick_agent_item(index),
             Some(AgentHit::Send) => self.send_agent_message(),
             Some(AgentHit::Stop) => self.stop_agent_turn(),
-            Some(AgentHit::Mode) => self.next_agent_mode(),
             Some(AgentHit::Follow) => self.agent.follow = !self.agent.follow,
             Some(AgentHit::New) => self.new_agent_thread(),
             Some(AgentHit::Permission(index)) => self.answer_agent(index),
             Some(AgentHit::Tool(entry)) => self.open_tool_location(entry),
+            Some(AgentHit::Expand(entry)) => self.toggle_tool(entry),
             Some(AgentHit::Review(index)) => self.review_agent_change(index),
             Some(AgentHit::Accept(index)) => self.accept_agent_change(index),
             Some(AgentHit::Reject(index)) => self.reject_agent_change(index),
             Some(AgentHit::AcceptAll) => self.accept_all_agent_changes(),
+            Some(AgentHit::Link(i)) => {
+                if let Some(url) = self.agent.targets.get(i).cloned() {
+                    self.open_agent_link(&url);
+                }
+            }
+            Some(AgentHit::Answer(i)) => {
+                if let Some(text) = self.agent.targets.get(i).cloned() {
+                    self.agent.input.set_text(&text);
+                    self.send_agent_message();
+                }
+            }
             None => {}
         }
         self.request_redraw();
@@ -95,12 +109,68 @@ impl App {
         }
         let dy = match delta {
             MouseScrollDelta::LineDelta(_, dy) => dy * 48.0,
-            MouseScrollDelta::PixelDelta(p) => p.y as f32,
+            MouseScrollDelta::PixelDelta(p) => {
+                let scale = (self.frame.renderer.as_ref()).map_or(1.0, |r| r.scale());
+                p.y as f32 / scale
+            }
         };
         let max = (self.agent.content - self.agent.feed.h).max(0.0);
         self.agent.scroll = (self.agent.scroll + dy).clamp(0.0, max);
         self.request_redraw();
         true
+    }
+
+    /// Opens link `url` of a message: files (`file://`, or paths relative to the project, with an
+    /// optional `#L12` line) in the editor, anything else in the browser.
+    fn open_agent_link(&mut self, url: &str) {
+        let (target, line) = match url.rsplit_once("#L") {
+            Some((target, line)) => (
+                target,
+                line.split(['-', 'C'])
+                    .next()
+                    .and_then(|l| l.parse::<usize>().ok()),
+            ),
+            None => (url, None),
+        };
+        let web = target.starts_with("http://")
+            || target.starts_with("https://")
+            || target.starts_with("mailto:");
+        if web {
+            if let Err(e) = crate::system::open_url(url) {
+                self.agent.error = Some(e.to_string());
+            }
+            return;
+        }
+        let path = match target.strip_prefix("file://") {
+            Some(rest) => std::path::PathBuf::from(percent_decode(rest)),
+            None => match self.editor.root() {
+                Some(root) if std::path::Path::new(target).is_relative() => {
+                    root.join(percent_decode(target))
+                }
+                _ => std::path::PathBuf::from(percent_decode(target)),
+            },
+        };
+        if !winc_backend::fs::is_file(&path) {
+            return;
+        }
+        self.open_path_then(&path, move |app| {
+            if let Some(line) = line {
+                app.go_to(line.saturating_sub(1), 0, 0);
+            }
+        });
+    }
+
+    /// Shows or hides the details of the tool call at entry `index`.
+    fn toggle_tool(&mut self, index: usize) {
+        let Some(agent) = &self.agent.agent else {
+            return;
+        };
+        if let Some(winc_acp::Entry::Tool(tool)) = agent.thread.entries.get(index) {
+            let id = tool.id.clone();
+            if !self.agent.toggled.remove(&id) {
+                self.agent.toggled.insert(id);
+            }
+        }
     }
 
     /// Opens the first location of the tool call at entry `index`, or its first written file.
@@ -123,4 +193,27 @@ impl App {
             });
         }
     }
+}
+
+/// Decodes `%xx` escapes in a link.
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |b: u8| (b as char).to_digit(16);
+        if bytes[i] == b'%'
+            && let (Some(h), Some(l)) = (
+                bytes.get(i + 1).and_then(|b| hex(*b)),
+                bytes.get(i + 2).and_then(|b| hex(*b)),
+            )
+        {
+            out.push((h * 16 + l) as u8);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }

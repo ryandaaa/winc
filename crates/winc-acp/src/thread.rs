@@ -209,9 +209,67 @@ pub struct Thread {
     pub mode: Option<String>,
     /// Slash commands the agent offers (names without the slash).
     pub commands: Vec<String>,
+    /// Models the agent offers.
+    pub models: Vec<Mode>,
+    /// The current model's id.
+    pub model: Option<String>,
+    /// The id of the config option that picks the model, when the agent offers models that way
+    /// rather than through `session/set_model`.
+    pub model_option: Option<String>,
 }
 
 impl Thread {
+    /// Reads the models of a `session/new` result (`models`, or a config option of category
+    /// `model`) and its modes.
+    pub(crate) fn read_session(&mut self, result: &Json) {
+        if let Some(modes) = result.get("modes") {
+            self.mode = modes
+                .get("currentModeId")
+                .and_then(Json::as_str)
+                .map(str::to_owned);
+            self.modes = list(modes.get("availableModes"), "id", "name");
+        }
+        if let Some(models) = result.get("models") {
+            self.model = models
+                .get("currentModelId")
+                .and_then(Json::as_str)
+                .map(str::to_owned);
+            self.models = list(models.get("availableModels"), "modelId", "name");
+        }
+        if let Some(options) = result.get("configOptions") {
+            self.read_config_options(options);
+        }
+    }
+
+    /// Takes the model from a list of session config options.
+    fn read_config_options(&mut self, options: &Json) {
+        let model = (options.as_array().unwrap_or(&[]).iter()).find(|o| {
+            o.get("category").and_then(Json::as_str) == Some("model")
+                || o.get("id").and_then(Json::as_str) == Some("model")
+        });
+        let Some(option) = model else {
+            return;
+        };
+        self.model_option = option.get("id").and_then(Json::as_str).map(str::to_owned);
+        self.model = option
+            .get("currentValue")
+            .and_then(Json::as_str)
+            .map(str::to_owned);
+        // Options come flat or in groups.
+        let mut models = Vec::new();
+        for item in option
+            .get("options")
+            .and_then(Json::as_array)
+            .unwrap_or(&[])
+        {
+            match item.get("options") {
+                Some(group) => models.extend(list(Some(group), "value", "name")),
+                None => models.extend(list(Some(item), "value", "name")),
+            }
+        }
+        self.models = models;
+    }
+
     /// Adds a message the user sent.
     pub fn push_user(&mut self, text: &str) {
         self.entries.push(Entry::User(text.to_owned()));
@@ -323,6 +381,11 @@ impl Thread {
                     None => self.entries.push(Entry::Plan(entries)),
                 }
             }
+            "config_option_update" => {
+                if let Some(options) = update.get("configOptions") {
+                    self.read_config_options(options);
+                }
+            }
             "current_mode_update" => {
                 self.mode = update
                     .get("currentModeId")
@@ -424,4 +487,25 @@ pub(crate) fn str_field(json: &Json, key: &str) -> String {
         .and_then(Json::as_str)
         .unwrap_or("")
         .to_owned()
+}
+
+/// The `{id, name}` items of the array `array`, with the id under key `id`.
+fn list(array: Option<&Json>, id: &str, name: &str) -> Vec<Mode> {
+    let one = |m: &Json| Mode {
+        id: m
+            .get(id)
+            .and_then(Json::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        name: m
+            .get(name)
+            .and_then(Json::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+    };
+    match array {
+        Some(Json::Array(items)) => items.iter().map(one).collect(),
+        Some(item @ Json::Object(_)) => vec![one(item)],
+        _ => Vec::new(),
+    }
 }

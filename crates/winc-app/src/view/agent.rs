@@ -9,9 +9,10 @@ use winc_i18n::t;
 
 use super::*;
 use crate::app::Focus;
-use crate::app::agent::{AgentHit, agent_choices};
+use crate::app::agent::{AgentHit, Picker, agent_choices};
 
 mod feed;
+mod markdown;
 
 /// The space around the panel's content (logical pixels).
 const PAD: f32 = 12.0;
@@ -55,65 +56,99 @@ fn draw_empty(app: &App, frame: &mut Frame<'_>, feed: Rect) {
     }
 }
 
-/// The agent dropdown, opened upwards from the top of `button`. Its spots go first in `hits`: it lies on
-/// top of everything else.
+/// The items of dropdown `picker`: name, a dim detail, and whether it is the current one.
+fn picker_items(app: &App, picker: Picker) -> Vec<(String, String, bool)> {
+    let agent = app.agent.agent.as_ref();
+    let list = |items: &[winc_acp::Mode], current: Option<&String>| {
+        (items.iter())
+            .map(|m| (m.name.clone(), String::new(), current == Some(&m.id)))
+            .collect()
+    };
+    match picker {
+        Picker::Agent => (agent_choices().into_iter().enumerate())
+            .map(|(i, (name, launch))| {
+                let command = std::iter::once(launch.command.as_str())
+                    .chain(
+                        launch
+                            .args
+                            .iter()
+                            .map(String::as_str)
+                            .filter(|a| !a.starts_with('-')),
+                    )
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                (name, command, i == app.agent.choice)
+            })
+            .collect(),
+        Picker::Mode => agent.map_or_else(Vec::new, |a| list(a.modes(), a.thread.mode.as_ref())),
+        Picker::Model => agent.map_or_else(Vec::new, |a| {
+            list(&a.thread.models, a.thread.model.as_ref())
+        }),
+    }
+}
+
+/// The open dropdown, opened upwards from the top of `button`. Its spots go first in `hits`:
+/// it lies on top of everything else.
 fn draw_picker(
     app: &App,
     frame: &mut Frame<'_>,
+    picker: Picker,
     button: Rect,
     clip: Rect,
     hits: &mut Vec<(Rect, AgentHit)>,
 ) {
     let p = &*app.palette;
-    let choices = agent_choices();
+    let items = picker_items(app, picker);
     let small = app.fonts.ui_small;
     let row_h = 28.0;
-    let w = (clip.w - 2.0 * PAD).min(340.0);
-    let h = choices.len() as f32 * row_h + 8.0;
-    let card = Rect::new(button.x, button.y - 4.0 - h, w, h);
+    let widest = (items.iter())
+        .map(|(name, _, _)| frame.measure(Font::ui(small), name))
+        .fold(0.0, f32::max);
+    let w = match picker {
+        Picker::Agent => 340.0,
+        _ => widest + 52.0,
+    }
+    .min(clip.w - 2.0 * PAD);
+    let x = button.x.min(clip.right() - PAD - w);
+    // Long lists (models) scroll in the space above the button.
+    let room = ((button.y - clip.y - 12.0) / row_h).floor().max(1.0) as usize;
+    let shown = items.len().min(room);
+    let h = shown as f32 * row_h + 8.0;
+    let card = Rect::new(x, button.y - 4.0 - h, w, h);
     draw_card_frame(frame, p, card, 8.0);
     frame.rounded(card, 8.0, p.popup_bg);
     let mut spots = Vec::new();
-    for (i, (name, launch)) in choices.iter().enumerate() {
+    for (i, (name, detail, current)) in items.iter().enumerate().take(shown) {
         let row = Rect::new(
             card.x + 4.0,
             card.y + 4.0 + i as f32 * row_h,
             card.w - 8.0,
             row_h,
         );
-        let hovered = app.pointer.hover == Hover::Agent(AgentHit::Choose(i));
-        if hovered {
+        if app.pointer.hover == Hover::Agent(AgentHit::Choose(i)) {
             frame.rect_clipped(row, RADIUS_ROW, p.hover, card);
         }
-        if i == app.agent.choice {
+        if *current {
             icons::check(frame, (row.x + 12.0, center(row).1), 9.0, p.accent, card);
         }
         let end = ui_text_small(frame, app, row.x + 26.0, row, name, p.text, card);
-        let command = std::iter::once(launch.command.as_str())
-            .chain(
-                launch
-                    .args
-                    .iter()
-                    .map(String::as_str)
-                    .filter(|a| !a.starts_with('-')),
-            )
-            .collect::<Vec<_>>()
-            .join(" ");
-        // The command is drawn monospaced, wider than the interface font it is cut with.
-        let room = ((row.right() - 10.0 - end - 16.0) * 0.8).max(0.0);
-        let command = ellipsize(frame, &command, small, room);
-        let cw = frame.measure(Font::mono(small), &command);
-        let baseline = ui_baseline(app, row, small);
-        frame.text(
-            Font::mono(small),
-            (row.right() - 10.0 - cw, baseline),
-            &command,
-            p.text_dim,
-            card,
-        );
+        if !detail.is_empty() {
+            // The detail is drawn monospaced, wider than the interface font it is cut with.
+            let room = ((row.right() - 10.0 - end - 16.0) * 0.8).max(0.0);
+            let detail = ellipsize(frame, detail, small, room);
+            let cw = frame.measure(Font::mono(small), &detail);
+            let baseline = ui_baseline(app, row, small);
+            frame.text(
+                Font::mono(small),
+                (row.right() - 10.0 - cw, baseline),
+                &detail,
+                p.text_dim,
+                card,
+            );
+        }
         spots.push((row, AgentHit::Choose(i)));
     }
-    spots.push((card, AgentHit::Picker));
+    spots.push((card, AgentHit::Open(picker)));
     hits.splice(0..0, spots);
 }
 
@@ -144,7 +179,7 @@ fn draw_session(
         draw_area_field(app, frame, area, &mut field, wrap_, placeholder, focused)
     });
     app.agent.input = field;
-    let picker = draw_toolbar(app, frame, compose, hits);
+    let anchors = draw_toolbar(app, frame, compose, hits);
 
     // The changes waiting for review sit right above the message box.
     let mut bottom = compose.y - 8.0;
@@ -169,9 +204,11 @@ fn draw_session(
     } else {
         draw_feed(app, frame, feed, hits);
     }
-    if app.agent.picker {
-        let above = Rect::new(picker.x, compose.y, picker.w, picker.h);
-        draw_picker(app, frame, above, rect, hits);
+    if let Some(open) = app.agent.picker
+        && let Some((_, button)) = anchors.iter().find(|(kind, _)| *kind == open)
+    {
+        let above = Rect::new(button.x, compose.y, button.w, button.h);
+        draw_picker(app, frame, open, above, rect, hits);
     }
     caret
 }
@@ -179,7 +216,7 @@ fn draw_session(
 /// The conversation, scrolled so its end shows unless the user scrolled up.
 fn draw_feed(app: &mut App, frame: &mut Frame<'_>, feed: Rect, hits: &mut Vec<(Rect, AgentHit)>) {
     let inner = Rect::new(feed.x + PAD, feed.y, feed.w - 2.0 * PAD, feed.h);
-    let height = feed::layout(app, frame, inner, 0.0, None) + PAD;
+    let height = feed::layout(app, frame, inner, 0.0, None, &mut Vec::new()) + PAD;
     app.agent.content = height;
     let max = (height - feed.h).max(0.0);
     app.agent.scroll = app.agent.scroll.min(max);
@@ -189,18 +226,20 @@ fn draw_feed(app: &mut App, frame: &mut Frame<'_>, feed: Rect, hits: &mut Vec<(R
         feed.bottom() - height + app.agent.scroll + PAD
     };
     frame.within(feed, |frame| {
-        feed::layout(app, frame, inner, top, Some(hits));
+        let mut list = Vec::new();
+        feed::layout(app, frame, inner, top, Some(hits), &mut list);
+        app.agent.targets = list;
     });
 }
 
 /// The button row of the message box: agent and mode on the left; follow, new thread and
-/// send or stop on the right. Returns the dropdown button.
+/// send or stop on the right. Returns the dropdown buttons.
 fn draw_toolbar(
     app: &App,
     frame: &mut Frame<'_>,
     compose: Rect,
     hits: &mut Vec<(Rect, AgentHit)>,
-) -> Rect {
+) -> Vec<(Picker, Rect)> {
     let p = &*app.palette;
     let row = Rect::new(compose.x, compose.bottom() - TOOLBAR, compose.w, TOOLBAR);
     let agent = app.agent.agent.as_ref();
@@ -224,8 +263,15 @@ fn draw_toolbar(
     let lead = if starting { 16.0 } else { 0.0 };
     let w = lead + frame.measure(Font::ui(small), &label) + 30.0;
     let picker = Rect::new(x, row.y + 5.0, w, 22.0);
-    let hovered = app.pointer.hover == Hover::Agent(AgentHit::Picker);
-    draw_button(frame, p, picker, row, hovered, app.agent.picker);
+    let hovered = app.pointer.hover == Hover::Agent(AgentHit::Open(Picker::Agent));
+    draw_button(
+        frame,
+        p,
+        picker,
+        row,
+        hovered,
+        app.agent.picker == Some(Picker::Agent),
+    );
     if starting {
         icons::spinner(
             frame,
@@ -253,34 +299,65 @@ fn draw_toolbar(
         p.text_dim,
         picker,
     );
-    hits.push((picker, AgentHit::Picker));
+    hits.push((picker, AgentHit::Open(Picker::Agent)));
+    let mut anchors = vec![(Picker::Agent, picker)];
     x = picker.right() + 4.0;
-    if let Some(agent) = agent
-        && let Some(mode) =
-            (agent.thread.mode.as_ref()).and_then(|m| agent.modes().iter().find(|x| &x.id == m))
-    {
-        let w = frame.measure(Font::ui(small), &mode.name) + 28.0;
-        let button = Rect::new(x, row.y + 5.0, w, 22.0);
-        let hovered = app.pointer.hover == Hover::Agent(AgentHit::Mode);
-        draw_button(frame, p, button, row, hovered, false);
-        ui_text_small(
-            frame,
-            app,
-            button.x + 8.0,
-            button,
-            &mode.name,
-            p.text_muted,
-            button,
-        );
-        icons::chevron(
-            frame,
-            (button.right() - 11.0, cy),
-            6.0,
-            icons::Direction::Down,
-            p.text_dim,
-            button,
-        );
-        hits.push((button, AgentHit::Mode));
+    if let Some(agent) = agent {
+        let name_of = |items: &[winc_acp::Mode], id: Option<&String>| {
+            id.and_then(|id| items.iter().find(|m| &m.id == id))
+                .map(|m| m.name.clone())
+                .or_else(|| id.cloned())
+        };
+        let buttons = [
+            (
+                Picker::Mode,
+                name_of(agent.modes(), agent.thread.mode.as_ref()),
+            ),
+            (
+                Picker::Model,
+                name_of(&agent.thread.models, agent.thread.model.as_ref()),
+            ),
+        ];
+        for (kind, name) in buttons {
+            let Some(name) = name else { continue };
+            let room = (row.right() - 100.0 - x).max(0.0);
+            if room < 60.0 {
+                break;
+            }
+            let name = ellipsize(frame, &name, small, room - 28.0);
+            let w = frame.measure(Font::ui(small), &name) + 28.0;
+            let button = Rect::new(x, row.y + 5.0, w, 22.0);
+            let hit = AgentHit::Open(kind);
+            let hovered = app.pointer.hover == Hover::Agent(hit);
+            draw_button(
+                frame,
+                p,
+                button,
+                row,
+                hovered,
+                app.agent.picker == Some(kind),
+            );
+            ui_text_small(
+                frame,
+                app,
+                button.x + 8.0,
+                button,
+                &name,
+                p.text_muted,
+                button,
+            );
+            icons::chevron(
+                frame,
+                (button.right() - 11.0, cy),
+                6.0,
+                icons::Direction::Down,
+                p.text_dim,
+                button,
+            );
+            hits.push((button, hit));
+            anchors.push((kind, button));
+            x = button.right() + 4.0;
+        }
     }
 
     let busy = agent.is_some_and(|a| a.busy()) || app.agent.permission.is_some();
@@ -327,7 +404,7 @@ fn draw_toolbar(
     if agent.is_some() {
         button(AgentHit::New, frame);
     }
-    picker
+    anchors
 }
 
 /// A small text button; `primary` fills it with the accent.
