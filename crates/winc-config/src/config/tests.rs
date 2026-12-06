@@ -527,6 +527,7 @@ fn round_trips_through_json() {
         ui_size: Some(12.5),
         ui_zoom: Some(150),
         ui_native_title_bar: Some(true),
+        ui_unified_title_bar: Some(true),
         ui_animations: Some(false),
         smooth_scrolling: Some(false),
         smooth_caret_movement: Some(SmoothCaret::Gliding),

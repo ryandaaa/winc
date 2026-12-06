@@ -422,6 +422,7 @@ const EDITOR: &[Field] = &[
 const UI: &[Field] = &[
     string_field!("font", ui_font),
     bool_field!("animations", ui_animations),
+    bool_field!("unifiedTitleBar", ui_unified_title_bar),
     Field {
         key: "size",
         read: |config, value, name, problems| {

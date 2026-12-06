@@ -67,6 +67,10 @@ pub struct Config {
     ///
     /// 写成 `"custom"` 或没写时，窗口按钮在 winc 的顶栏中绘制。只影响 macOS 以外的平台。
     pub ui_native_title_bar: Option<bool>,
+    /// Whether to add a unified title bar row on Linux (`"ui.unifiedTitleBar"`): window buttons
+    /// on the left, a breadcrumb in the middle and a theme toggle on the right. Off by default;
+    /// only used while the app draws its own title bar.
+    pub ui_unified_title_bar: Option<bool>,
     /// 是否播放界面的过渡动画（面板、弹出层、列表的变化）。
     ///
     /// 没写时跟随系统的「减弱动态效果」设置；系统没有该设置或未读取时为是。

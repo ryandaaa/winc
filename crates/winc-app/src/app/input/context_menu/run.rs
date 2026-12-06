@@ -302,6 +302,11 @@ impl App {
                     self.settings_toggle_skip(language.id);
                 }
             }
+            MenuTarget::Appearance => {
+                if let MenuCommand::Appearance(choice) = command {
+                    self.set_theme_choice(choice);
+                }
+            }
             MenuTarget::NamedTheme(_) => {
                 if let MenuCommand::NamedTheme(dark, i) = command
                     && i < self.themes.list(dark).len()

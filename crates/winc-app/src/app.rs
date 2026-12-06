@@ -75,6 +75,7 @@ pub(crate) use lifecycle::notice::NoticeHit;
 pub use lifecycle::notice::{Notice, NoticeAction, NoticeKey, NoticeKind};
 pub use lifecycle::title_bar::WindowControl;
 pub(crate) use lifecycle::title_bar::resize_cursor;
+pub(crate) use lifecycle::unified_title::LIGHT_CONTROLS;
 pub(crate) use lifecycle::wallpaper::Layer as WallpaperLayer;
 use lifecycle::window::frame_interval;
 pub(crate) use scroll::ScrollTarget;

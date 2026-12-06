@@ -62,6 +62,7 @@ impl App {
             Setting::CheckUpdates => self.config.update_auto_check != Some(false),
             Setting::AiVerifyCertificate => self.config.ai_verify_certificate != Some(false),
             Setting::SystemTitleBar => self.config.ui_native_title_bar == Some(true),
+            Setting::UnifiedTitleBar => self.config.ui_unified_title_bar == Some(true),
             Setting::GitModule => self.git_enabled(),
             Setting::GitConfirmPush => self.config.git_confirm_push != Some(false),
             Setting::GitRememberCredentials => self.config.git_remember_credentials != Some(false),
@@ -194,6 +195,7 @@ impl App {
             Setting::CheckUpdates => self.config.update_auto_check = Some(on),
             Setting::AiVerifyCertificate => self.config.ai_verify_certificate = Some(on),
             Setting::SystemTitleBar => self.config.ui_native_title_bar = Some(on),
+            Setting::UnifiedTitleBar => self.config.ui_unified_title_bar = Some(on),
             Setting::GitModule => self.config.git_enabled = Some(on),
             Setting::GitConfirmPush => self.config.git_confirm_push = Some(on),
             Setting::GitRememberCredentials => {
@@ -312,7 +314,7 @@ impl App {
         if setting == Setting::LspModule {
             self.lsp_module_changed();
         }
-        if setting == Setting::SystemTitleBar {
+        if matches!(setting, Setting::SystemTitleBar | Setting::UnifiedTitleBar) {
             self.sync_title_bar();
             self.relayout();
         }

@@ -19,12 +19,14 @@ mod overlays;
 mod settings;
 #[cfg(test)]
 mod tests;
+mod unified;
 mod workspace;
 mod wrap;
 
 pub use dialog::*;
 pub use overlays::*;
 pub use settings::*;
+pub use unified::*;
 pub use workspace::panel::*;
 pub use workspace::sidebar::*;
 pub use wrap::wrap_text;
@@ -144,13 +146,15 @@ impl Layout {
         // 侧栏占据的一列宽 `full_w`：左侧和上方留出 `ISLAND_MARGIN`，右侧留出卡片间距的一半，
         // 其余是侧栏卡片。
         let m = ISLAND_MARGIN;
+        // The optional unified title row pushes every card down (0 while it is off).
+        let top = m + title_row();
         let sidebar = Rect::new(
             side_x + m,
-            m,
+            top,
             full_w - m - ISLAND_GAP / 2.0,
-            (body_h - m).max(0.0),
+            (body_h - top).max(0.0),
         );
-        let sidebar_header = Rect::new(sidebar.x, TOP_BAR_END, sidebar.w, SIDEBAR_HEADER);
+        let sidebar_header = Rect::new(sidebar.x, top_bar_end(), sidebar.w, SIDEBAR_HEADER);
         let tree = Rect::new(
             sidebar.x,
             sidebar_header.bottom(),
@@ -165,12 +169,12 @@ impl Layout {
         // 编辑区卡片从侧栏卡片右侧的间距之后开始；侧栏隐藏时与窗口左边缘相隔 `ISLAND_MARGIN`。
         let main_x = (visible_w + ISLAND_GAP / 2.0).max(m);
         let main_w = (width - m - main_x).max(0.0);
-        let top_bar = Rect::new(main_x, m, main_w, TOP_BAR);
+        let top_bar = Rect::new(main_x, top, main_w, TOP_BAR);
 
         // 侧栏开关固定在红绿灯右侧，侧栏展开、收起和动画期间位置不变，连续点击时无需重新定位。
         // 侧栏收起时标签从开关右侧开始，与开关相隔 `TAB_GAP`，和标签之间的间距相同；
         // 侧栏展开时开关右边是视图切换图标（`view_tabs`）。
-        let button_y = m + (TOP_BAR - BUTTON) / 2.0;
+        let button_y = top + (TOP_BAR - BUTTON) / 2.0;
         let sidebar_button = Rect::new(
             first_button_x(icons::SIDEBAR_WIDTH),
             button_y,
@@ -181,12 +185,17 @@ impl Layout {
         // 标签栏延伸到顶栏右端：查找由快捷键打开，设置的入口位于菜单栏和命令面板中。
         let tabs = Rect::new(
             tabs_x,
-            m,
+            top,
             (top_bar.right() - 8.0 - tabs_x).max(0.0),
             TOP_BAR,
         );
 
-        let editor = Rect::new(main_x, TOP_BAR_END, main_w, (body_h - TOP_BAR_END).max(0.0));
+        let editor = Rect::new(
+            main_x,
+            top_bar_end(),
+            main_w,
+            (body_h - top_bar_end()).max(0.0),
+        );
         let gutter = Rect::new(editor.x, editor.y, gutter_width, editor.h);
         let text = Rect::new(
             gutter.right(),

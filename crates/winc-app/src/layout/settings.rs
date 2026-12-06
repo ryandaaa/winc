@@ -241,6 +241,8 @@ pub enum Setting {
     Zoom,
     /// 用系统的标题栏和边框，而不是由应用在顶栏中绘制窗口按钮（macOS 以外的平台）。
     SystemTitleBar,
+    /// Unified title bar row on Linux (`ui.unifiedTitleBar`).
+    UnifiedTitleBar,
     /// 保存时格式化。
     FormatOnSave,
     /// 保存时修复问题。
@@ -491,6 +493,7 @@ impl Setting {
             S::Zoom => "ui.zoom",
             S::Animations => "ui.animations",
             S::SystemTitleBar => "ui.titleBarStyle",
+            S::UnifiedTitleBar => "ui.unifiedTitleBar",
             S::BackgroundImage => "ui.backgroundImage",
             S::BackgroundFit => "ui.backgroundFit",
             S::BackgroundOpacity => "ui.backgroundOpacity",
@@ -603,6 +606,7 @@ impl Setting {
             Setting::FontWeight => t!("settings-font-weight"),
             Setting::Zoom => t!("settings-ui-zoom"),
             Setting::SystemTitleBar => t!("settings-system-title-bar"),
+            Setting::UnifiedTitleBar => t!("settings-unified-title-bar"),
             Setting::EditorFont => t!("settings-editor-font"),
             Setting::EditorSize => t!("settings-editor-size"),
             Setting::EditorLineHeight => t!("settings-editor-line-height"),
@@ -784,6 +788,7 @@ impl Setting {
         }
         let text = match self {
             Setting::SystemTitleBar => Some(t!("settings-system-title-bar-desc")),
+            Setting::UnifiedTitleBar => Some(t!("settings-unified-title-bar-desc")),
             Setting::Zoom => Some(t!("settings-ui-zoom-desc")),
             Setting::AutoSave => Some(t!("settings-auto-save-desc")),
             Setting::HotExit => Some(t!("settings-hot-exit-desc")),

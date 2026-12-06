@@ -18,6 +18,9 @@ impl App {
             self.pointer.expand_tab = None;
         }
         self.end_pane_hold_of(button);
+        if self.unified_mouse_down(button) {
+            return;
+        }
         let pressed_tab = self.pointer.pressed_tab.take();
         let (x, y) = self.pointer.mouse;
         // 就地重命名期间的按下先确认重命名；等待应答时语言提示卡片上的按下不起作用：快速修复的

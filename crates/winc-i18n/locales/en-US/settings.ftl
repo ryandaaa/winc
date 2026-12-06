@@ -587,3 +587,5 @@ settings-imported-ignored = { $count ->
 }
 settings-import-invalid = “{ $name }” isn’t a valid settings file
 settings-import-failed = Couldn’t import settings: { $error }
+settings-unified-title-bar = Unified Title Bar
+settings-unified-title-bar-desc = Add a title bar with window buttons on the left, the file path in the middle and a theme toggle
