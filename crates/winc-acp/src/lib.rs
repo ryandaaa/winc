@@ -11,7 +11,8 @@ mod thread;
 mod transport;
 
 pub use client::{
-    Agent, Event, PROTOCOL_VERSION, PermissionOption, PermissionRequest, State, file_uri,
+    Agent, Capabilities, Event, PROTOCOL_VERSION, PermissionOption, PermissionRequest, State,
+    file_uri,
 };
 pub use terminal::Exit;
 pub use thread::{

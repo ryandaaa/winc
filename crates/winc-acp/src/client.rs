@@ -28,6 +28,7 @@ enum Pending {
     Initialize,
     Authenticate,
     NewSession,
+    LoadSession,
     Prompt,
     SetMode,
 }
@@ -112,6 +113,49 @@ pub enum Event {
     Failed(String),
 }
 
+/// What the agent says it can do.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Capabilities {
+    /// Past sessions can be loaded, with the conversation replayed (`session/load`).
+    pub load_session: bool,
+    /// Past sessions can be resumed without replay (`session/resume`).
+    pub resume: bool,
+    /// The agent lists its sessions (`session/list`).
+    pub list: bool,
+    /// Prompts may carry images.
+    pub image: bool,
+    /// Prompts may carry audio.
+    pub audio: bool,
+    /// Prompts may embed file contents.
+    pub embedded_context: bool,
+}
+
+impl Capabilities {
+    /// Reads `agentCapabilities` of an `initialize` result.
+    fn read(caps: Option<&Json>) -> Self {
+        let flag = |a: Option<&Json>, key: &str| {
+            a.and_then(|a| a.get(key))
+                .and_then(Json::as_bool)
+                .unwrap_or(false)
+        };
+        let session = caps.and_then(|c| c.get("sessionCapabilities"));
+        let prompt = caps.and_then(|c| c.get("promptCapabilities"));
+        let has = |key: &str| {
+            session
+                .and_then(|s| s.get(key))
+                .is_some_and(|v| !matches!(v, Json::Null | Json::Bool(false)))
+        };
+        Self {
+            load_session: flag(caps, "loadSession"),
+            resume: has("resume"),
+            list: has("list"),
+            image: flag(prompt, "image"),
+            audio: flag(prompt, "audio"),
+            embedded_context: flag(prompt, "embeddedContext"),
+        }
+    }
+}
+
 /// A connection to one agent with one session.
 pub struct Agent {
     transport: Transport,
@@ -128,6 +172,10 @@ pub struct Agent {
     /// `terminal/wait_for_exit` requests not answered yet: request id and terminal.
     waiting: Vec<(Json, String)>,
     wake: Wake,
+    /// The session to continue instead of starting a new one.
+    resume: Option<String>,
+    /// What the agent can do.
+    pub capabilities: Capabilities,
     /// The agent's name as it reports it.
     pub name: Option<String>,
     /// The conversation.
@@ -144,6 +192,20 @@ impl Agent {
     ///
     /// The program cannot be started.
     pub fn start(launch: &Launch, wake: impl Fn() + Send + Sync + 'static) -> io::Result<Self> {
+        Self::start_session(launch, None, wake)
+    }
+
+    /// Like [`Agent::start`], continuing session `resume` when the agent can (the conversation
+    /// is replayed into [`Agent::thread`]); otherwise a new session starts.
+    ///
+    /// # Errors
+    ///
+    /// The program cannot be started.
+    pub fn start_session(
+        launch: &Launch,
+        resume: Option<String>,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> io::Result<Self> {
         let wake: Wake = Arc::new(wake);
         let transport = {
             let wake = wake.clone();
@@ -161,6 +223,8 @@ impl Agent {
             terminals: Terminals::default(),
             waiting: Vec::new(),
             wake,
+            resume,
+            capabilities: Capabilities::default(),
             name: None,
             thread: Thread::default(),
             state: State::Starting,
@@ -303,6 +367,11 @@ impl Agent {
             Ok(()) => self.reply(id, Json::object::<&str>([])),
             Err(message) => self.reply_error(id, -32603.0, &message),
         }
+    }
+
+    /// The session's id, once there is one.
+    pub fn session_id(&self) -> Option<&str> {
+        self.session.as_deref()
     }
 
     /// The modes the agent offers.
@@ -554,12 +623,8 @@ impl Agent {
                         title
                     }
                 });
-                self.embedded_context = result
-                    .get("agentCapabilities")
-                    .and_then(|c| c.get("promptCapabilities"))
-                    .and_then(|c| c.get("embeddedContext"))
-                    .and_then(Json::as_bool)
-                    .unwrap_or(false);
+                self.capabilities = Capabilities::read(result.get("agentCapabilities"));
+                self.embedded_context = self.capabilities.embedded_context;
                 self.auth_methods = result
                     .get("authMethods")
                     .and_then(Json::as_array)
@@ -582,6 +647,17 @@ impl Agent {
                 } else {
                     self.fail("the agent did not create a session".into(), events);
                 }
+            }
+            (Pending::LoadSession, None) => {
+                self.thread.read_session(result);
+                self.state = State::Ready;
+                events.push(Event::Ready);
+            }
+            (Pending::LoadSession, Some(_)) => {
+                // The old session is gone (or needs signing in): start a fresh one.
+                self.session = None;
+                self.thread = Thread::default();
+                self.new_session();
             }
             (Pending::NewSession, Some(error)) => {
                 // Not signed in: authenticate with the first method once, then try again.
@@ -618,6 +694,26 @@ impl Agent {
     }
 
     fn new_session(&mut self) {
+        if let Some(id) = self.resume.take() {
+            let caps = &self.capabilities;
+            let method = if caps.load_session {
+                Some("session/load")
+            } else if caps.resume {
+                Some("session/resume")
+            } else {
+                None
+            };
+            if let Some(method) = method {
+                self.session = Some(id.clone());
+                let params = Json::object([
+                    ("sessionId", Json::String(id)),
+                    ("cwd", Json::String(self.cwd.to_string_lossy().into_owned())),
+                    ("mcpServers", Json::Array(Vec::new())),
+                ]);
+                self.request(method, params, Pending::LoadSession);
+                return;
+            }
+        }
         let params = Json::object([
             ("cwd", Json::String(self.cwd.to_string_lossy().into_owned())),
             ("mcpServers", Json::Array(Vec::new())),

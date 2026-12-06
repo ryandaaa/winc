@@ -84,6 +84,8 @@ impl App {
             Some(AgentHit::Accept(index)) => self.accept_agent_change(index),
             Some(AgentHit::Reject(index)) => self.reject_agent_change(index),
             Some(AgentHit::AcceptAll) => self.accept_all_agent_changes(),
+            Some(AgentHit::History(i)) => self.resume_agent_thread(i),
+            Some(AgentHit::Forget(i)) => self.forget_agent_thread(i),
             Some(AgentHit::Link(i)) => {
                 if let Some(url) = self.agent.targets.get(i).cloned() {
                     self.open_agent_link(&url);

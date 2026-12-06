@@ -215,6 +215,10 @@ pub struct Thread {
     pub models: Vec<Mode>,
     /// The current model's id.
     pub model: Option<String>,
+    /// The title the agent gave the session.
+    pub title: Option<String>,
+    /// Tokens in the context and the context window's size.
+    pub usage: Option<(u64, u64)>,
     /// The id of the config option that picks the model, when the agent offers models that way
     /// rather than through `session/set_model`.
     pub model_option: Option<String>,
@@ -383,6 +387,17 @@ impl Thread {
                 {
                     Some(plan) => *plan = Entry::Plan(entries),
                     None => self.entries.push(Entry::Plan(entries)),
+                }
+            }
+            "session_info_update" => {
+                if let Some(title) = update.get("title") {
+                    self.title = title.as_str().map(str::to_owned);
+                }
+            }
+            "usage_update" => {
+                let n = |k: &str| update.get(k).and_then(Json::as_number).map(|n| n as u64);
+                if let (Some(used), Some(size)) = (n("used"), n("size")) {
+                    self.usage = Some((used, size));
                 }
             }
             "config_option_update" => {

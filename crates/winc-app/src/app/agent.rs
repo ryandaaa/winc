@@ -15,6 +15,7 @@ use super::*;
 use crate::field::TextField;
 
 mod files;
+pub(crate) mod history;
 mod input;
 
 /// An agent Winc knows how to start.
@@ -90,6 +91,10 @@ pub enum AgentHit {
     Reject(usize),
     /// Keep every change.
     AcceptAll,
+    /// Continue a saved conversation (index into the panel's history).
+    History(usize),
+    /// Forget a saved conversation.
+    Forget(usize),
     /// A link in a message (index into the panel's targets).
     Link(usize),
     /// A choice the agent offered (index into the panel's targets): sends it.
@@ -144,6 +149,8 @@ pub(crate) struct AgentPanel {
     /// Tool calls (ids) shown the other way round from their default: details hidden, except
     /// for failed calls.
     pub(crate) toggled: std::collections::HashSet<String>,
+    /// Saved conversations, newest first (read when the panel opens).
+    pub(crate) history: Vec<history::Saved>,
     /// Link addresses and choice texts of the last frame; [`AgentHit::Link`] and
     /// [`AgentHit::Answer`] index into it.
     pub(crate) targets: Vec<String>,
@@ -177,6 +184,7 @@ impl Default for AgentPanel {
             choice: 0,
             picker: None,
             targets: Vec::new(),
+            history: Vec::new(),
             toggled: std::collections::HashSet::new(),
             queued: None,
         }
@@ -275,6 +283,7 @@ impl App {
     /// Shows the agent tab in its dock and gives its input the focus.
     pub(in crate::app) fn show_agent_tab(&mut self) {
         self.agent.open = true;
+        self.agent.history = history::load_history();
         let dock = self.aux_tab_dock(AuxTab::Agent);
         self.hide_aux_tab(dock);
         self.agent.in_panel = true;
@@ -315,15 +324,15 @@ impl App {
 
     /// Starts agent `index` of [`agent_choices`] in the project folder.
     pub(in crate::app) fn start_agent(&mut self, index: usize) {
+        self.start_agent_session(index, None);
+    }
+
+    /// Starts agent `index`, continuing session `resume` when given.
+    pub(in crate::app) fn start_agent_session(&mut self, index: usize, resume: Option<String>) {
         let Some((name, mut launch)) = agent_choices().into_iter().nth(index) else {
             return;
         };
-        launch.cwd = self
-            .editor
-            .root()
-            .map(Path::to_path_buf)
-            .or_else(|| std::env::current_dir().ok())
-            .unwrap_or_default();
+        launch.cwd = self.agent_cwd();
         let proxy = self.link.proxy.clone();
         let wake = move || {
             if let Some(proxy) = &proxy {
@@ -332,7 +341,7 @@ impl App {
         };
         self.agent.name = name;
         self.agent.scroll = 0.0;
-        match Agent::start(&launch, wake) {
+        match Agent::start_session(&launch, resume, wake) {
             Ok(agent) => {
                 self.agent.agent = Some(agent);
                 self.agent.error = None;
@@ -391,7 +400,7 @@ impl App {
                         }
                     }
                 }
-                Event::TurnEnded(_) => {}
+                Event::TurnEnded(_) => self.save_agent_thread(),
                 Event::Updated(applied) => {
                     if let Some(at) = applied.locations.last() {
                         self.follow_agent(&at.path.clone(), at.line);

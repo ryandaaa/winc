@@ -36,7 +36,7 @@ pub(in crate::view) fn draw_agent(app: &mut App, frame: &mut Frame<'_>) -> Optio
 }
 
 /// The panel before the first message: a heading, and why the last start failed.
-fn draw_empty(app: &App, frame: &mut Frame<'_>, feed: Rect) {
+fn draw_empty(app: &App, frame: &mut Frame<'_>, feed: Rect, hits: &mut Vec<(Rect, AgentHit)>) {
     let p = &*app.palette;
     let mut top = draw_empty_state(
         app,
@@ -53,6 +53,66 @@ fn draw_empty(app: &App, frame: &mut Frame<'_>, feed: Rect) {
             ui_text_small(frame, app, x, row, &line, p.error, feed);
             top += 18.0;
         }
+    }
+    draw_history(app, frame, feed, top + 8.0, hits);
+}
+
+/// The saved conversations of this folder, under the empty state.
+fn draw_history(
+    app: &App,
+    frame: &mut Frame<'_>,
+    feed: Rect,
+    mut top: f32,
+    hits: &mut Vec<(Rect, AgentHit)>,
+) {
+    let p = &*app.palette;
+    let list = app.agent_history_here();
+    if list.is_empty() {
+        return;
+    }
+    let row_h = 26.0;
+    let x = feed.x + PAD;
+    let w = feed.w - 2.0 * PAD;
+    ui_text_small(
+        frame,
+        app,
+        x,
+        Rect::new(x, top, w, 18.0),
+        t!("agent-history"),
+        p.text_muted,
+        feed,
+    );
+    top += 22.0;
+    for (index, saved) in list.into_iter().take(12) {
+        if top + row_h > feed.y + feed.h {
+            break;
+        }
+        let row = Rect::new(x, top, w, row_h);
+        let hovered = app.pointer.hover == Hover::Agent(AgentHit::History(index));
+        if hovered {
+            frame.rect_clipped(row, 4.0, p.selected_inactive, feed);
+        }
+        let when = crate::app::agent::history::ago(saved.updated);
+        let when_w = frame.measure(Font::ui(app.fonts.ui_small), &when);
+        let close = Rect::new(row.x + row.w - 22.0, row.y + 4.0, 18.0, 18.0);
+        let text_w = (row.w - when_w - 40.0).max(0.0);
+        let clip = Rect::new(row.x + 6.0, row.y, text_w, row_h);
+        ui_text_small(frame, app, row.x + 6.0, row, &saved.title, p.text, clip);
+        ui_text_small(
+            frame,
+            app,
+            close.x - when_w - 6.0,
+            row,
+            &when,
+            p.text_muted,
+            feed,
+        );
+        if hovered || app.pointer.hover == Hover::Agent(AgentHit::Forget(index)) {
+            icons::close(frame, center(close), 10.0, p.text_muted, feed);
+        }
+        hits.push((close, AgentHit::Forget(index)));
+        hits.push((row, AgentHit::History(index)));
+        top += row_h;
     }
 }
 
@@ -200,7 +260,7 @@ fn draw_session(
     let feed = Rect::new(rect.x, rect.y, rect.w, (bottom - rect.y).max(0.0));
     app.agent.feed = feed;
     if app.agent.agent.is_none() {
-        draw_empty(app, frame, feed);
+        draw_empty(app, frame, feed, hits);
     } else {
         draw_feed(app, frame, feed, hits);
     }
