@@ -156,6 +156,8 @@ pub struct ToolCall {
     pub text: String,
     /// Where it works.
     pub locations: Vec<Location>,
+    /// The terminal (Winc runs it) whose output belongs to this call.
+    pub terminal: Option<String>,
 }
 
 /// One entry of a plan.
@@ -323,6 +325,7 @@ impl Thread {
                     diffs: Vec::new(),
                     text: String::new(),
                     locations: Vec::new(),
+                    terminal: None,
                 };
                 fill_tool(&mut call, update);
                 applied.locations = call.locations.clone();
@@ -342,6 +345,7 @@ impl Thread {
                         diffs: Vec::new(),
                         text: String::new(),
                         locations: Vec::new(),
+                        terminal: None,
                     }));
                 }
                 if let Some(call) = self.tool_mut(&id) {
@@ -445,6 +449,7 @@ fn fill_tool(call: &mut ToolCall, update: &Json) {
                         call.text.push_str(&block_text(block));
                     }
                 }
+                Some("terminal") => call.terminal = Some(str_field(item, "terminalId")),
                 _ => {}
             }
         }

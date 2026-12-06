@@ -6,12 +6,14 @@
 //! agent's file requests and asks the user before the agent acts.
 
 mod client;
+mod terminal;
 mod thread;
 mod transport;
 
 pub use client::{
     Agent, Event, PROTOCOL_VERSION, PermissionOption, PermissionRequest, State, file_uri,
 };
+pub use terminal::Exit;
 pub use thread::{
     Applied, Diff, Entry, Location, Mode, PlanEntry, Status, Thread, ToolCall, ToolKind,
 };

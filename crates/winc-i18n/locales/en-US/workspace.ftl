@@ -655,5 +655,6 @@ agent-changes = { $count ->
    *[other] { $count } files changed
 }
 agent-plan = Plan
+agent-exit-code = exit code { $code }
 agent-awaiting-review = awaiting review
 agent-stopped = The agent stopped

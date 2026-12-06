@@ -549,5 +549,6 @@ agent-reject = 拒绝
 agent-accept-all = 全部接受
 agent-changes = 改动了 { $count } 个文件
 agent-plan = 计划
+agent-exit-code = 退出码 { $code }
 agent-awaiting-review = 等待查看
 agent-stopped = 智能体已停止

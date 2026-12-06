@@ -217,7 +217,9 @@ pub(crate) fn agent_choices() -> Vec<(String, Launch)> {
 
 /// Whether the details of `tool` show.
 pub(crate) fn tool_expanded(panel: &AgentPanel, tool: &winc_acp::ToolCall) -> bool {
-    (tool.status == winc_acp::Status::Failed) != panel.toggled.contains(&tool.id)
+    // Failed calls and commands still running open by default.
+    let running = tool.terminal.is_some() && !tool.status.finished();
+    (tool.status == winc_acp::Status::Failed || running) != panel.toggled.contains(&tool.id)
 }
 
 impl App {

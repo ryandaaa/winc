@@ -4,9 +4,11 @@
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use winc_config::Json;
 
+use crate::terminal::{Exit, Terminals, Wake};
 use crate::thread::{Applied, Mode, Thread, str_field};
 use crate::transport::{Incoming, Launch, Transport};
 
@@ -15,6 +17,10 @@ pub const PROTOCOL_VERSION: f64 = 1.0;
 
 /// JSON-RPC "method not found".
 const METHOD_NOT_FOUND: f64 = -32601.0;
+/// JSON-RPC: invalid params.
+const INVALID_PARAMS: f64 = -32602.0;
+/// JSON-RPC: internal error.
+const INTERNAL_ERROR: f64 = -32603.0;
 
 /// What a request this client sent was for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,6 +123,11 @@ pub struct Agent {
     tried_auth: bool,
     /// Whether the agent accepts embedded file contents in prompts.
     embedded_context: bool,
+    /// Commands the agent runs through Winc.
+    terminals: Terminals,
+    /// `terminal/wait_for_exit` requests not answered yet: request id and terminal.
+    waiting: Vec<(Json, String)>,
+    wake: Wake,
     /// The agent's name as it reports it.
     pub name: Option<String>,
     /// The conversation.
@@ -132,8 +143,12 @@ impl Agent {
     /// # Errors
     ///
     /// The program cannot be started.
-    pub fn start(launch: &Launch, wake: impl Fn() + Send + 'static) -> io::Result<Self> {
-        let transport = Transport::spawn(launch, wake)?;
+    pub fn start(launch: &Launch, wake: impl Fn() + Send + Sync + 'static) -> io::Result<Self> {
+        let wake: Wake = Arc::new(wake);
+        let transport = {
+            let wake = wake.clone();
+            Transport::spawn(launch, move || wake())?
+        };
         let mut agent = Self {
             transport,
             cwd: launch.cwd.clone(),
@@ -143,6 +158,9 @@ impl Agent {
             auth_methods: Vec::new(),
             tried_auth: false,
             embedded_context: false,
+            terminals: Terminals::default(),
+            waiting: Vec::new(),
+            wake,
             name: None,
             thread: Thread::default(),
             state: State::Starting,
@@ -159,7 +177,7 @@ impl Agent {
                             ("writeTextFile", Json::Bool(true)),
                         ]),
                     ),
-                    ("terminal", Json::Bool(false)),
+                    ("terminal", Json::Bool(true)),
                 ]),
             ),
             (
@@ -311,11 +329,37 @@ impl Agent {
                 }
             }
         }
+        self.answer_waiting();
         events
+    }
+
+    /// The output of terminal `id` so far and how it ended, for showing it.
+    pub fn terminal_output(&self, id: &str) -> Option<(String, Option<Exit>)> {
+        self.terminals
+            .output(id)
+            .map(|(text, _, exit)| (text, exit))
+    }
+
+    /// The command line of terminal `id`.
+    pub fn terminal_command(&self, id: &str) -> Option<&str> {
+        self.terminals.command(id)
+    }
+
+    /// Answers `terminal/wait_for_exit` for commands that ended.
+    fn answer_waiting(&mut self) {
+        let waiting = std::mem::take(&mut self.waiting);
+        for (id, terminal) in waiting {
+            match self.terminals.output(&terminal) {
+                Some((_, _, Some(exit))) => self.reply(id, exit_json(&exit)),
+                Some(_) => self.waiting.push((id, terminal)),
+                None => self.reply_error(id, INVALID_PARAMS, "unknown terminal"),
+            }
+        }
     }
 
     /// Ends the agent process.
     pub fn stop(&mut self) {
+        self.terminals.kill_all();
         self.transport.kill();
     }
 
@@ -414,6 +458,67 @@ impl Agent {
                 path: PathBuf::from(str_field(params, "path")),
                 content: str_field(params, "content"),
             }),
+            "terminal/create" => {
+                let args: Vec<String> = (params
+                    .get("args")
+                    .and_then(Json::as_array)
+                    .unwrap_or(&[])
+                    .iter())
+                .filter_map(|a| a.as_str().map(str::to_owned))
+                .collect();
+                let env: Vec<(String, String)> = (params
+                    .get("env")
+                    .and_then(Json::as_array)
+                    .unwrap_or(&[])
+                    .iter())
+                .map(|e| (str_field(e, "name"), str_field(e, "value")))
+                .collect();
+                let cwd = match params.get("cwd").and_then(Json::as_str) {
+                    Some(cwd) if !cwd.is_empty() => PathBuf::from(cwd),
+                    _ => self.cwd.clone(),
+                };
+                let limit = params
+                    .get("outputByteLimit")
+                    .and_then(Json::as_number)
+                    .map(|n| n as usize);
+                let command = str_field(params, "command");
+                match self
+                    .terminals
+                    .create(&command, &args, &env, &cwd, limit, &self.wake)
+                {
+                    Ok(terminal) => {
+                        self.reply(id, Json::object([("terminalId", Json::String(terminal))]))
+                    }
+                    Err(error) => self.reply_error(
+                        id,
+                        INTERNAL_ERROR,
+                        &format!("cannot run {command}: {error}"),
+                    ),
+                }
+            }
+            "terminal/output" => match self.terminals.output(&str_field(params, "terminalId")) {
+                Some((output, truncated, exit)) => {
+                    let exit = exit.as_ref().map_or(Json::Null, exit_json);
+                    self.reply(
+                        id,
+                        Json::object([
+                            ("output", Json::String(output)),
+                            ("truncated", Json::Bool(truncated)),
+                            ("exitStatus", exit),
+                        ]),
+                    );
+                }
+                None => self.reply_error(id, INVALID_PARAMS, "unknown terminal"),
+            },
+            "terminal/wait_for_exit" => {
+                self.waiting.push((id, str_field(params, "terminalId")));
+                self.answer_waiting();
+            }
+            "terminal/kill" | "terminal/release" => {
+                // Released terminals keep their output, so the conversation still shows it.
+                self.terminals.kill(&str_field(params, "terminalId"));
+                self.reply(id, Json::object::<&str>([]));
+            }
             _ => self.reply_error(id, METHOD_NOT_FOUND, "method not supported by Winc"),
         }
     }
@@ -588,4 +693,18 @@ pub fn file_uri(path: &Path) -> String {
         }
     }
     out
+}
+
+/// The `{exitCode, signal}` object of a terminal exit.
+fn exit_json(exit: &Exit) -> Json {
+    Json::object([
+        (
+            "exitCode",
+            exit.code.map_or(Json::Null, |c| Json::Number(f64::from(c))),
+        ),
+        (
+            "signal",
+            exit.signal.clone().map_or(Json::Null, Json::String),
+        ),
+    ])
 }

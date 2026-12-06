@@ -216,8 +216,23 @@ fn tool_card(
     let clip = app.agent.feed;
     let small = app.fonts.ui_small;
     let expanded = crate::app::agent::tool_expanded(&app.agent, tool);
+    // A command run through Winc shows its live output, then how it ended.
+    let terminal =
+        (tool.terminal.as_deref()).and_then(|id| app.agent.agent.as_ref()?.terminal_output(id));
+    let mut details = match &terminal {
+        Some((text, _)) => text.clone(),
+        None => tool.text.clone(),
+    };
+    if let Some((_, Some(exit))) = &terminal {
+        let end = match (exit.code, &exit.signal) {
+            (Some(code), _) => t!("agent-exit-code", code = code),
+            (None, Some(signal)) => signal.clone(),
+            (None, None) => String::new(),
+        };
+        details = format!("{}\n{end}", details.trim_end());
+    }
     let output: Vec<&str> = match expanded {
-        true => tool.text.trim_end().lines().collect(),
+        true => details.trim_end().lines().collect(),
         false => Vec::new(),
     };
     let skipped = output.len().saturating_sub(OUTPUT_MAX);
@@ -239,7 +254,7 @@ fn tool_card(
     frame.rect_clipped(card.inset(1.0, 1.0), 7.0, p.editor_bg, clip);
     let head = Rect::new(card.x, y, card.w, TOOL_ROW);
     let hover_head = matches!(app.pointer.hover, Hover::Agent(AgentHit::Expand(i) | AgentHit::Tool(i)) if i == index);
-    let has_details = !tool.text.trim().is_empty();
+    let has_details = !details.trim().is_empty();
     if hover_head && has_details {
         let bottom = if h > TOOL_ROW { 0.0 } else { 7.0 };
         frame.rect_corners(

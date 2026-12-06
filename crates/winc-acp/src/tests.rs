@@ -128,3 +128,33 @@ fn talks_to_an_agent_over_stdio() {
     assert!(matches!(&agent.thread.entries[2], Entry::Tool(t) if t.title == "Run tests"));
     assert_eq!(agent.thread.entries[3], Entry::Agent(" ok".into()));
 }
+
+#[cfg(unix)]
+#[test]
+fn terminal_collects_output_and_exit() {
+    use crate::terminal::{Terminals, Wake};
+    let wake: Wake = std::sync::Arc::new(|| {});
+    let mut terminals = Terminals::default();
+    let args = ["-c".to_owned(), "echo one; echo two >&2; exit 3".to_owned()];
+    let id = terminals
+        .create("sh", &args, &[], std::path::Path::new("/"), None, &wake)
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let (text, exit) = loop {
+        let (text, _, exit) = terminals.output(&id).unwrap();
+        if let Some(exit) = exit {
+            break (text, exit);
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the command did not end"
+        );
+        std::thread::yield_now();
+    };
+    assert!(text.contains("one") && text.contains("two"), "{text}");
+    assert_eq!(exit.code, Some(3));
+    assert_eq!(
+        terminals.command(&id),
+        Some("sh -c echo one; echo two >&2; exit 3")
+    );
+}
