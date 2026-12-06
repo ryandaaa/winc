@@ -193,6 +193,23 @@ pub struct Mode {
     pub name: String,
 }
 
+/// A session setting the agent offers (`configOptions`): a choice or an on/off switch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigOption {
+    /// Its id.
+    pub id: String,
+    /// Its label.
+    pub name: String,
+    /// `mode`, `model`, `thought_level`, `speed`, ... or empty.
+    pub category: String,
+    /// The choices of a select option; empty for a switch.
+    pub choices: Vec<Mode>,
+    /// The current value (`true`/`false` for a switch).
+    pub current: String,
+    /// Whether it is an on/off switch.
+    pub boolean: bool,
+}
+
 /// A slash command the agent offers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Command {
@@ -233,6 +250,10 @@ pub struct Thread {
     /// The id of the config option that picks the model, when the agent offers models that way
     /// rather than through `session/set_model`.
     pub model_option: Option<String>,
+    /// The id of the config option that picks the mode, likewise.
+    pub mode_option: Option<String>,
+    /// Every config option, in the agent's order.
+    pub options: Vec<ConfigOption>,
 }
 
 impl Thread {
@@ -258,33 +279,33 @@ impl Thread {
         }
     }
 
-    /// Takes the model from a list of session config options.
+    /// Reads the session config options, taking the model and mode pickers from them.
     fn read_config_options(&mut self, options: &Json) {
-        let model = (options.as_array().unwrap_or(&[]).iter()).find(|o| {
-            o.get("category").and_then(Json::as_str) == Some("model")
-                || o.get("id").and_then(Json::as_str) == Some("model")
-        });
-        let Some(option) = model else {
-            return;
+        self.options = (options.as_array().unwrap_or(&[]).iter())
+            .map(read_option)
+            .filter(|o| !o.id.is_empty())
+            .collect();
+        let find = |category: &str| {
+            (self.options.iter())
+                .find(|o| !o.boolean && (o.category == category || o.id == category))
+                .cloned()
         };
-        self.model_option = option.get("id").and_then(Json::as_str).map(str::to_owned);
-        self.model = option
-            .get("currentValue")
-            .and_then(Json::as_str)
-            .map(str::to_owned);
-        // Options come flat or in groups.
-        let mut models = Vec::new();
-        for item in option
-            .get("options")
-            .and_then(Json::as_array)
-            .unwrap_or(&[])
-        {
-            match item.get("options") {
-                Some(group) => models.extend(list(Some(group), "value", "name")),
-                None => models.extend(list(Some(item), "value", "name")),
-            }
+        if let Some(model) = find("model") {
+            self.model_option = Some(model.id);
+            self.model = Some(model.current);
+            self.models = model.choices;
         }
-        self.models = models;
+        if let Some(mode) = find("mode") {
+            self.mode_option = Some(mode.id);
+            self.mode = Some(mode.current);
+            self.modes = mode.choices;
+        }
+    }
+
+    /// The config options shown as their own dropdowns: all but the model and the mode.
+    pub fn extra_options(&self) -> impl Iterator<Item = (usize, &ConfigOption)> {
+        let skip = [self.model_option.as_deref(), self.mode_option.as_deref()];
+        (self.options.iter().enumerate()).filter(move |(_, o)| !skip.contains(&Some(o.id.as_str())))
     }
 
     /// Adds a message the user sent.
@@ -544,5 +565,34 @@ fn list(array: Option<&Json>, id: &str, name: &str) -> Vec<Mode> {
         Some(Json::Array(items)) => items.iter().map(one).collect(),
         Some(item @ Json::Object(_)) => vec![one(item)],
         _ => Vec::new(),
+    }
+}
+
+/// Reads one entry of `configOptions`; its choices come flat or in groups.
+fn read_option(option: &Json) -> ConfigOption {
+    let boolean = str_field(option, "type") == "boolean";
+    let current = match option.get("currentValue") {
+        Some(Json::Bool(b)) => b.to_string(),
+        Some(value) => value.as_str().unwrap_or_default().to_owned(),
+        None => String::new(),
+    };
+    let mut choices = Vec::new();
+    for item in option
+        .get("options")
+        .and_then(Json::as_array)
+        .unwrap_or(&[])
+    {
+        match item.get("options") {
+            Some(group) => choices.extend(list(Some(group), "value", "name")),
+            None => choices.extend(list(Some(item), "value", "name")),
+        }
+    }
+    ConfigOption {
+        id: str_field(option, "id"),
+        name: str_field(option, "name"),
+        category: str_field(option, "category"),
+        choices,
+        current,
+        boolean,
     }
 }

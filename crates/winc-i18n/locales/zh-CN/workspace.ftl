@@ -560,3 +560,4 @@ agent-ago-days = { $n } 天前
 agent-sign-in-title = 登录 { $name }
 agent-sign-in-detail = 选择登录方式。登录后即可开始对话。
 agent-sign-in-retry = 已登录，继续
+agent-context = 上下文：{ $usage } 个 token

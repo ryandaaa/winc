@@ -961,6 +961,11 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
             let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
             Some((rect, crate::view::status::update_tooltip(app)?))
         }
+        Hover::Agent(hit @ crate::app::agent::AgentHit::Usage) => {
+            let rect = app.agent.hits.iter().find(|(_, h)| *h == hit)?.0;
+            let label = crate::view::agent::usage_label(app.agent.agent.as_ref()?)?;
+            Some((rect, t!("agent-context", usage = label)))
+        }
         Hover::Status(item @ crate::app::StatusItem::Agent) => {
             let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
             Some((

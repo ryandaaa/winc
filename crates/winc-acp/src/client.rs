@@ -31,6 +31,7 @@ enum Pending {
     LoadSession,
     Prompt,
     SetMode,
+    SetConfig,
 }
 
 /// Where the connection stands.
@@ -392,6 +393,10 @@ impl Agent {
         let Some(session) = self.session.clone() else {
             return;
         };
+        if let Some(option) = self.thread.mode_option.clone() {
+            self.set_option(&option, id);
+            return;
+        }
         let params = Json::object([
             ("sessionId", Json::String(session)),
             ("modeId", Json::String(id.into())),
@@ -406,14 +411,7 @@ impl Agent {
             return;
         };
         match self.thread.model_option.clone() {
-            Some(option) => {
-                let params = Json::object([
-                    ("sessionId", Json::String(session)),
-                    ("configId", Json::String(option)),
-                    ("value", Json::String(id.into())),
-                ]);
-                self.request("session/set_config_option", params, Pending::SetMode);
-            }
+            Some(option) => self.set_option(&option, id),
             None => {
                 let params = Json::object([
                     ("sessionId", Json::String(session)),
@@ -423,6 +421,34 @@ impl Agent {
             }
         }
         self.thread.model = Some(id.to_owned());
+    }
+
+    /// Sets config option `id` to `value` (`true`/`false` for a switch). The agent answers
+    /// with every option's new state.
+    pub fn set_option(&mut self, id: &str, value: &str) {
+        let Some(session) = self.session.clone() else {
+            return;
+        };
+        let Some(option) = self.thread.options.iter_mut().find(|o| o.id == id) else {
+            return;
+        };
+        option.current = value.to_owned();
+        let value = match option.boolean {
+            true => Json::Bool(value == "true"),
+            false => Json::String(value.into()),
+        };
+        if self.thread.model_option.as_deref() == Some(id) {
+            self.thread.model = Some(option.current.clone());
+        }
+        if self.thread.mode_option.as_deref() == Some(id) {
+            self.thread.mode = Some(option.current.clone());
+        }
+        let params = Json::object([
+            ("sessionId", Json::String(session)),
+            ("configId", Json::String(id.into())),
+            ("value", value),
+        ]);
+        self.request("session/set_config_option", params, Pending::SetConfig);
     }
 
     /// Answers a permission request with the chosen option, or `None` for cancelled.
@@ -788,6 +814,11 @@ impl Agent {
                 events.push(Event::TurnEnded(reason));
             }
             (Pending::SetMode, _) => {}
+            (Pending::SetConfig, None) => {
+                self.thread.read_session(result);
+                events.push(Event::Updated(crate::thread::Applied::default()));
+            }
+            (Pending::SetConfig, Some(_)) => {}
             (_, Some(error)) => self.fail(error, events),
         }
     }

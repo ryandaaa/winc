@@ -9,7 +9,7 @@ use winc_i18n::t;
 
 use super::*;
 use crate::app::Focus;
-use crate::app::agent::{AgentHit, Picker, agent_choices};
+use crate::app::agent::{AgentHit, Overflow, Picker, agent_choices};
 
 mod feed;
 mod markdown;
@@ -222,6 +222,38 @@ fn picker_items(app: &App, picker: Picker) -> Vec<(String, String, bool)> {
         Picker::Model => agent.map_or_else(Vec::new, |a| {
             list(&a.thread.models, a.thread.model.as_ref())
         }),
+        Picker::More => (app.agent.overflow.iter())
+            .map(|(hit, name, on)| {
+                let detail = match hit {
+                    AgentHit::Open(Picker::Config(i)) => (agent
+                        .and_then(|a| a.thread.options.get(*i)))
+                    .map_or_else(String::new, |o| o.name.clone()),
+                    _ => String::new(),
+                };
+                (name.clone(), detail, *on)
+            })
+            .collect(),
+        Picker::Config(i) => {
+            let Some(option) = agent.and_then(|a| a.thread.options.get(i)) else {
+                return Vec::new();
+            };
+            list(&option.choices, Some(&option.current))
+        }
+    }
+}
+
+/// How full the context is: "48k / 200k".
+pub(crate) fn usage_label(agent: &winc_acp::Agent) -> Option<String> {
+    let (used, size) = agent.thread.usage?;
+    (size > 0).then(|| format!("{} / {}", tokens(used), tokens(size)))
+}
+
+/// A token count, short: 950, 12k, 1.2M.
+fn tokens(n: u64) -> String {
+    match n {
+        0..1000 => n.to_string(),
+        1000..1_000_000 => format!("{}k", n / 1000),
+        _ => format!("{:.1}M", n as f64 / 1e6),
     }
 }
 
@@ -240,7 +272,13 @@ fn draw_picker(
     let small = app.fonts.ui_small;
     let row_h = 28.0;
     let widest = (items.iter())
-        .map(|(name, _, _)| frame.measure(Font::ui(small), name))
+        .map(|(name, detail, _)| {
+            let detail = match detail.is_empty() {
+                true => 0.0,
+                false => frame.measure(Font::mono(small), detail) + 20.0,
+            };
+            frame.measure(Font::ui(small), name) + detail
+        })
         .fold(0.0, f32::max);
     let w = match picker {
         Picker::Agent => 340.0,
@@ -360,7 +398,8 @@ fn draw_session(
         draw_area_field(app, frame, area, &mut field, wrap_, placeholder, focused)
     });
     app.agent.input = field;
-    let anchors = draw_toolbar(app, frame, compose, hits);
+    let (anchors, overflow) = draw_toolbar(app, frame, compose, hits);
+    app.agent.overflow = overflow;
 
     // The changes waiting for review sit right above the message box.
     let mut bottom = compose.y - 8.0;
@@ -429,9 +468,10 @@ fn draw_toolbar(
     frame: &mut Frame<'_>,
     compose: Rect,
     hits: &mut Vec<(Rect, AgentHit)>,
-) -> Vec<(Picker, Rect)> {
+) -> (Vec<(Picker, Rect)>, Vec<Overflow>) {
     let p = &*app.palette;
     let row = Rect::new(compose.x, compose.bottom() - TOOLBAR, compose.w, TOOLBAR);
+    let mut overflow = Vec::new();
     let agent = app.agent.agent.as_ref();
     let cy = center(row).1;
     let small = app.fonts.ui_small;
@@ -498,7 +538,8 @@ fn draw_toolbar(
                 .map(|m| m.name.clone())
                 .or_else(|| id.cloned())
         };
-        let buttons = [
+        // Dropdowns (with an arrow), then switches (chips that light up when on).
+        let mut buttons: Vec<(AgentHit, String, bool)> = [
             (
                 Picker::Mode,
                 name_of(agent.modes(), agent.thread.mode.as_ref()),
@@ -507,45 +548,63 @@ fn draw_toolbar(
                 Picker::Model,
                 name_of(&agent.thread.models, agent.thread.model.as_ref()),
             ),
-        ];
-        for (kind, name) in buttons {
-            let Some(name) = name else { continue };
-            let room = (row.right() - 100.0 - x).max(0.0);
-            if room < 60.0 {
-                break;
+        ]
+        .into_iter()
+        .filter_map(|(kind, name)| Some((AgentHit::Open(kind), name?, false)))
+        .collect();
+        for (i, option) in agent.thread.extra_options() {
+            buttons.push(match option.boolean {
+                true => (
+                    AgentHit::Toggle(i),
+                    option.name.clone(),
+                    option.current == "true",
+                ),
+                false => {
+                    let name = name_of(&option.choices, Some(&option.current));
+                    (
+                        AgentHit::Open(Picker::Config(i)),
+                        name.unwrap_or_default(),
+                        false,
+                    )
+                }
+            });
+        }
+        // The send button and the icon buttons (follow, new, usage, more) stay on the right.
+        let icons_n = 2.0 + f32::from(agent.thread.usage.is_some());
+        let end = row.right() - 6.0 - 24.0 - 4.0 - icons_n * (BUTTON + 2.0) - 4.0;
+        let count = buttons.len();
+        for (n, (hit, name, on)) in buttons.into_iter().enumerate() {
+            let arrow = matches!(hit, AgentHit::Open(_));
+            let pad = if arrow { 28.0 } else { 16.0 };
+            // Leave room for the "more" button while items are left over.
+            let more = if n + 1 < count { BUTTON + 2.0 } else { 0.0 };
+            let room = (end - more - x).max(0.0);
+            if room < 48.0 || !overflow.is_empty() {
+                overflow.push((hit, name, on));
+                continue;
             }
-            let name = ellipsize(frame, &name, small, room - 28.0);
-            let w = frame.measure(Font::ui(small), &name) + 28.0;
+            let name = ellipsize(frame, &name, small, (room - pad).min(140.0));
+            let w = frame.measure(Font::ui(small), &name) + pad;
             let button = Rect::new(x, row.y + 5.0, w, 22.0);
-            let hit = AgentHit::Open(kind);
             let hovered = app.pointer.hover == Hover::Agent(hit);
-            draw_button(
-                frame,
-                p,
-                button,
-                row,
-                hovered,
-                app.agent.picker == Some(kind),
-            );
-            ui_text_small(
-                frame,
-                app,
-                button.x + 8.0,
-                button,
-                &name,
-                p.text_muted,
-                button,
-            );
-            icons::chevron(
-                frame,
-                (button.right() - 11.0, cy),
-                6.0,
-                icons::Direction::Down,
-                p.text_dim,
-                button,
-            );
+            let open = matches!(hit, AgentHit::Open(kind) if app.agent.picker == Some(kind));
+            draw_button(frame, p, button, row, hovered, open || on);
+            let ink = if on { p.text } else { p.text_muted };
+            ui_text_small(frame, app, button.x + 8.0, button, &name, ink, button);
+            if arrow {
+                icons::chevron(
+                    frame,
+                    (button.right() - 11.0, cy),
+                    6.0,
+                    icons::Direction::Down,
+                    p.text_dim,
+                    button,
+                );
+            }
             hits.push((button, hit));
-            anchors.push((kind, button));
+            if let AgentHit::Open(kind) = hit {
+                anchors.push((kind, button));
+            }
             x = button.right() + 4.0;
         }
     }
@@ -586,15 +645,41 @@ fn draw_toolbar(
         let color = if hovered || on { p.text } else { p.text_muted };
         match hit {
             AgentHit::Follow => icons::eye(frame, center(rect), 1.0, color, row),
+            AgentHit::Usage => {
+                let (used, size) = agent.and_then(|a| a.thread.usage).unwrap_or((0, 1));
+                let fraction = (used as f32 / size.max(1) as f32).clamp(0.0, 1.0);
+                let ink = if fraction >= 0.9 {
+                    p.error
+                } else {
+                    p.text_muted
+                };
+                icons::progress_ring(frame, center(rect), fraction, ink, p.border, row);
+            }
+            AgentHit::Open(_) => icons::more(frame, center(rect), color, row),
             _ => icons::plus(frame, center(rect), 9.0, color, row),
         }
         hits.push((rect, hit));
+        rect
     };
     button(AgentHit::Follow, frame);
     if agent.is_some() {
         button(AgentHit::New, frame);
     }
-    anchors
+    if agent.is_some_and(|a| a.thread.usage.is_some()) {
+        button(AgentHit::Usage, frame);
+    }
+    if !overflow.is_empty() {
+        let rect = button(AgentHit::Open(Picker::More), frame);
+        anchors.push((Picker::More, rect));
+        // A setting opened from "more" drops down from the same button.
+        for (hit, _, _) in &overflow {
+            if let AgentHit::Open(kind) = hit {
+                anchors.push((*kind, rect));
+            }
+        }
+    }
+    // How full the context is, left of the buttons, when there is room.
+    (anchors, overflow)
 }
 
 /// A small text button; `primary` fills it with the accent.

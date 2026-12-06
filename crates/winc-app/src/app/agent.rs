@@ -103,11 +103,18 @@ pub enum AgentHit {
     SignIn(usize),
     /// Try again after signing in in a terminal.
     Retry,
+    /// Flip an on/off config option (index into the agent's options).
+    Toggle(usize),
+    /// The context usage ring (hover shows the numbers).
+    Usage,
     /// A link in a message (index into the panel's targets).
     Link(usize),
     /// A choice the agent offered (index into the panel's targets): sends it.
     Answer(usize),
 }
+
+/// A toolbar button that did not fit: what it does, its label, and whether it is on.
+pub(crate) type Overflow = (AgentHit, String, bool);
 
 /// A dropdown of the message box.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,6 +125,10 @@ pub enum Picker {
     Mode,
     /// The model the agent uses.
     Model,
+    /// Another config option of the agent (index into its options).
+    Config(usize),
+    /// The settings that did not fit in the toolbar.
+    More,
 }
 
 /// The state of the agent panel.
@@ -166,6 +177,8 @@ pub(crate) struct AgentPanel {
     pub(crate) mention_word: Option<(usize, String)>,
     /// A terminal sign-in was started: offer to try again.
     pub(crate) signing_in: bool,
+    /// The toolbar buttons that did not fit, listed by the "more" dropdown.
+    pub(crate) overflow: Vec<Overflow>,
     /// Link addresses and choice texts of the last frame; [`AgentHit::Link`] and
     /// [`AgentHit::Answer`] index into it.
     pub(crate) targets: Vec<String>,
@@ -204,6 +217,7 @@ impl Default for AgentPanel {
             mention: 0,
             mention_word: None,
             signing_in: false,
+            overflow: Vec::new(),
             toggled: std::collections::HashSet::new(),
             queued: None,
         }
@@ -535,6 +549,14 @@ impl App {
         if picker == Some(Picker::Agent) {
             return self.choose_agent(index);
         }
+        if picker == Some(Picker::More) {
+            match self.agent.overflow.get(index).map(|(hit, _, _)| *hit) {
+                Some(AgentHit::Toggle(i)) => self.toggle_agent_option(i),
+                Some(AgentHit::Open(kind)) => self.agent.picker = Some(kind),
+                _ => {}
+            }
+            return self.request_redraw();
+        }
         let Some(agent) = &mut self.agent.agent else {
             return;
         };
@@ -549,8 +571,28 @@ impl App {
                     agent.set_model(&id);
                 }
             }
+            Some(Picker::Config(option)) => {
+                let value = (agent.thread.options.get(option))
+                    .and_then(|o| Some((o.id.clone(), o.choices.get(index)?.id.clone())));
+                if let Some((id, value)) = value {
+                    agent.set_option(&id, &value);
+                }
+            }
             _ => {}
         }
+        self.request_redraw();
+    }
+
+    /// Flips on/off config option `index`.
+    pub(in crate::app) fn toggle_agent_option(&mut self, index: usize) {
+        let Some(agent) = &mut self.agent.agent else {
+            return;
+        };
+        let Some(option) = agent.thread.options.get(index) else {
+            return;
+        };
+        let (id, value) = (option.id.clone(), (option.current != "true").to_string());
+        agent.set_option(&id, &value);
         self.request_redraw();
     }
 

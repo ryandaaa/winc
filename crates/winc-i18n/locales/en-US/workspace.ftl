@@ -666,3 +666,4 @@ agent-ago-days = { $n }d ago
 agent-sign-in-title = Sign in to { $name }
 agent-sign-in-detail = Choose how to sign in. Your conversation starts once you are signed in.
 agent-sign-in-retry = I have signed in, continue
+agent-context = Context: { $usage } tokens
