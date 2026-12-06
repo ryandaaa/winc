@@ -557,3 +557,6 @@ agent-ago-now = 刚刚
 agent-ago-minutes = { $n } 分钟前
 agent-ago-hours = { $n } 小时前
 agent-ago-days = { $n } 天前
+agent-sign-in-title = 登录 { $name }
+agent-sign-in-detail = 选择登录方式。登录后即可开始对话。
+agent-sign-in-retry = 已登录，继续

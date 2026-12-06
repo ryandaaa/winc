@@ -104,6 +104,8 @@ impl App {
             Some(AgentHit::AcceptAll) => self.accept_all_agent_changes(),
             Some(AgentHit::History(i)) => self.resume_agent_thread(i),
             Some(AgentHit::Mention(i)) => self.accept_agent_mention(i),
+            Some(AgentHit::SignIn(i)) => self.sign_in_agent(i),
+            Some(AgentHit::Retry) => self.retry_agent_session(),
             Some(AgentHit::Forget(i)) => self.forget_agent_thread(i),
             Some(AgentHit::Link(i)) => {
                 if let Some(url) = self.agent.targets.get(i).cloned() {

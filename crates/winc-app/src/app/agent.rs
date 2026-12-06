@@ -18,6 +18,7 @@ mod files;
 pub(crate) mod history;
 mod input;
 pub(crate) mod mention;
+mod sign_in;
 
 /// An agent Winc knows how to start.
 pub(crate) struct Preset {
@@ -98,6 +99,10 @@ pub enum AgentHit {
     Forget(usize),
     /// Pick an item of the completion list.
     Mention(usize),
+    /// Sign in with one of the agent's methods.
+    SignIn(usize),
+    /// Try again after signing in in a terminal.
+    Retry,
     /// A link in a message (index into the panel's targets).
     Link(usize),
     /// A choice the agent offered (index into the panel's targets): sends it.
@@ -159,6 +164,8 @@ pub(crate) struct AgentPanel {
     pub(crate) mention: usize,
     /// The word the list was made for: its start and text.
     pub(crate) mention_word: Option<(usize, String)>,
+    /// A terminal sign-in was started: offer to try again.
+    pub(crate) signing_in: bool,
     /// Link addresses and choice texts of the last frame; [`AgentHit::Link`] and
     /// [`AgentHit::Answer`] index into it.
     pub(crate) targets: Vec<String>,
@@ -196,6 +203,7 @@ impl Default for AgentPanel {
             mentions: Vec::new(),
             mention: 0,
             mention_word: None,
+            signing_in: false,
             toggled: std::collections::HashSet::new(),
             queued: None,
         }
@@ -403,6 +411,7 @@ impl App {
         let events = agent.poll();
         for event in events {
             match event {
+                Event::SignIn => {}
                 Event::Ready => {
                     if let Some(text) = self.agent.queued.take() {
                         let files = self.agent_files(&text);

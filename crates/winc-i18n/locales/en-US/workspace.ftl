@@ -663,3 +663,6 @@ agent-ago-now = now
 agent-ago-minutes = { $n }m ago
 agent-ago-hours = { $n }h ago
 agent-ago-days = { $n }d ago
+agent-sign-in-title = Sign in to { $name }
+agent-sign-in-detail = Choose how to sign in. Your conversation starts once you are signed in.
+agent-sign-in-retry = I have signed in, continue

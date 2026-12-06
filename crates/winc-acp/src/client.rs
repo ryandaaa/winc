@@ -42,9 +42,32 @@ pub enum State {
     Ready,
     /// Working on a prompt.
     Busy,
+    /// The agent needs the user to sign in with one of [`Agent::auth_methods`]; the text is
+    /// the agent's message, or why the last attempt failed.
+    SignIn(String),
     /// Failed to start or lost the connection; the text explains why.
     Failed(String),
 }
+
+/// Arguments and environment variables for terminal sign-in.
+pub type TerminalAuth = (Vec<String>, Vec<(String, String)>);
+
+/// A way to sign in that the agent offers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthMethod {
+    /// Its id.
+    pub id: String,
+    /// Its label.
+    pub name: String,
+    /// What it does.
+    pub description: String,
+    /// For a terminal method: the arguments and environment to run the agent's own program with
+    /// in a terminal, where the user signs in.
+    pub terminal: Option<TerminalAuth>,
+}
+
+/// The error code of `auth_required`.
+const AUTH_REQUIRED: f64 = -32000.0;
 
 /// One choice offered by a permission request.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,6 +123,8 @@ pub enum Event {
         /// How many lines.
         limit: Option<usize>,
     },
+    /// The agent needs the user to sign in (see [`State::SignIn`]).
+    SignIn,
     /// The agent wants to write a text file; answer with [`Agent::reply_ok`].
     WriteFile {
         /// The request id.
@@ -163,8 +188,10 @@ pub struct Agent {
     next_id: u64,
     pending: HashMap<u64, Pending>,
     session: Option<String>,
-    auth_methods: Vec<String>,
+    auth_methods: Vec<AuthMethod>,
     tried_auth: bool,
+    /// The program the agent runs as, for terminal sign-in.
+    launch: Launch,
     /// Commands the agent runs through Winc.
     terminals: Terminals,
     /// `terminal/wait_for_exit` requests not answered yet: request id and terminal.
@@ -217,6 +244,7 @@ impl Agent {
             session: None,
             auth_methods: Vec::new(),
             tried_auth: false,
+            launch: launch.clone(),
             terminals: Terminals::default(),
             waiting: Vec::new(),
             wake,
@@ -239,6 +267,7 @@ impl Agent {
                         ]),
                     ),
                     ("terminal", Json::Bool(true)),
+                    ("auth", Json::object([("terminal", Json::Bool(true))])),
                 ]),
             ),
             (
@@ -252,6 +281,35 @@ impl Agent {
         ]);
         agent.request("initialize", params, Pending::Initialize);
         Ok(agent)
+    }
+
+    /// The ways to sign in the agent offers.
+    pub fn auth_methods(&self) -> &[AuthMethod] {
+        &self.auth_methods
+    }
+
+    /// Signs in with method `id`; a session starts once it succeeds.
+    pub fn authenticate(&mut self, id: &str) {
+        self.state = State::Starting;
+        let params = Json::object([("methodId", Json::String(id.into()))]);
+        self.request("authenticate", params, Pending::Authenticate);
+    }
+
+    /// What to run in a terminal for terminal method `id`: the agent's program with the
+    /// method's arguments and environment added.
+    pub fn auth_launch(&self, id: &str) -> Option<Launch> {
+        let method = self.auth_methods.iter().find(|m| m.id == id)?;
+        let (args, env) = method.terminal.clone()?;
+        let mut launch = self.launch.clone();
+        launch.args.extend(args);
+        launch.env.extend(env);
+        Some(launch)
+    }
+
+    /// Tries to start the session again (after signing in in a terminal).
+    pub fn retry_session(&mut self) {
+        self.state = State::Starting;
+        self.new_session();
     }
 
     /// Whether a prompt is in progress.
@@ -625,6 +683,9 @@ impl Agent {
         else {
             return;
         };
+        let auth_required = (message.get("error").and_then(|e| e.get("code")))
+            .and_then(Json::as_number)
+            == Some(AUTH_REQUIRED);
         let error = message.get("error").map(|e| {
             let text = str_field(e, "message");
             if text.is_empty() { e.compact() } else { text }
@@ -655,8 +716,8 @@ impl Agent {
                     .and_then(Json::as_array)
                     .unwrap_or(&[])
                     .iter()
-                    .map(|m| str_field(m, "id"))
-                    .filter(|m| !m.is_empty())
+                    .map(read_auth_method)
+                    .filter(|m| !m.id.is_empty())
                     .collect();
                 self.new_session();
             }
@@ -685,20 +746,33 @@ impl Agent {
                 self.new_session();
             }
             (Pending::NewSession, Some(error)) => {
-                // Not signed in: authenticate with the first method once, then try again.
-                if !self.tried_auth && !self.auth_methods.is_empty() {
-                    self.tried_auth = true;
-                    let method = self.auth_methods[0].clone();
-                    self.request(
-                        "authenticate",
-                        Json::object([("methodId", Json::String(method))]),
-                        Pending::Authenticate,
-                    );
+                // Not signed in. One plain method is tried once by itself; otherwise the user
+                // picks how to sign in.
+                let plain = match self.auth_methods.as_slice() {
+                    [only] => only.terminal.is_none().then(|| only.id.clone()),
+                    _ => None,
+                };
+                if auth_required || !self.auth_methods.is_empty() {
+                    match plain {
+                        Some(id) if !self.tried_auth => {
+                            self.tried_auth = true;
+                            self.authenticate(&id);
+                        }
+                        _ if !self.auth_methods.is_empty() => {
+                            self.state = State::SignIn(error);
+                            events.push(Event::SignIn);
+                        }
+                        _ => self.fail(error, events),
+                    }
                 } else {
                     self.fail(error, events);
                 }
             }
             (Pending::Authenticate, None) => self.new_session(),
+            (Pending::Authenticate, Some(error)) => {
+                self.state = State::SignIn(error);
+                events.push(Event::SignIn);
+            }
             (Pending::Prompt, outcome) => {
                 self.state = State::Ready;
                 let reason = match outcome {
@@ -865,4 +939,29 @@ pub(crate) fn base64(bytes: &[u8]) -> String {
         }
     }
     out
+}
+
+/// Reads one entry of `authMethods`.
+fn read_auth_method(m: &Json) -> AuthMethod {
+    let strings = |key: &str| -> Vec<String> {
+        (m.get(key).and_then(Json::as_array).unwrap_or(&[]).iter())
+            .filter_map(|a| a.as_str().map(str::to_owned))
+            .collect()
+    };
+    let env = match m.get("env") {
+        Some(Json::Object(map)) => (map.iter())
+            .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
+            .collect(),
+        Some(Json::Array(list)) => (list.iter())
+            .map(|e| (str_field(e, "name"), str_field(e, "value")))
+            .collect(),
+        _ => Vec::new(),
+    };
+    let terminal = (str_field(m, "type") == "terminal").then(|| (strings("args"), env));
+    AuthMethod {
+        id: str_field(m, "id"),
+        name: str_field(m, "name"),
+        description: str_field(m, "description"),
+        terminal,
+    }
 }

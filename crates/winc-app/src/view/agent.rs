@@ -57,6 +57,84 @@ fn draw_empty(app: &App, frame: &mut Frame<'_>, feed: Rect, hits: &mut Vec<(Rect
     draw_history(app, frame, feed, top + 8.0, hits);
 }
 
+/// The agent asks to sign in: its message and one button per method.
+fn draw_sign_in(
+    app: &App,
+    frame: &mut Frame<'_>,
+    feed: Rect,
+    message: &str,
+    hits: &mut Vec<(Rect, AgentHit)>,
+) {
+    let p = &*app.palette;
+    let Some(agent) = &app.agent.agent else {
+        return;
+    };
+    let name = (agent.name.clone()).unwrap_or_else(|| {
+        agent_choices()
+            .get(app.agent.choice)
+            .map_or_else(String::new, |(n, _)| n.clone())
+    });
+    let detail = t!("agent-sign-in-detail");
+    let mut top = draw_empty_state(
+        app,
+        frame,
+        (feed, feed),
+        &t!("agent-sign-in-title", name = name),
+        Some(detail),
+    ) + 4.0;
+    let width = feed.w - 2.0 * PAD;
+    for line in wrap(frame, app.fonts.ui_small, message, width) {
+        let w = frame.measure(Font::ui(app.fonts.ui_small), &line);
+        let row = Rect::new(feed.x, top, feed.w, 18.0);
+        let x = feed.x + ((feed.w - w) / 2.0).max(PAD);
+        ui_text_small(frame, app, x, row, &line, p.text_muted, feed);
+        top += 18.0;
+    }
+    top += 10.0;
+    let button_w = width.min(280.0);
+    let x = feed.x + (feed.w - button_w) / 2.0;
+    for (i, method) in agent.auth_methods().iter().enumerate() {
+        let rect = Rect::new(x, top, button_w, 28.0);
+        small_button(
+            app,
+            frame,
+            rect,
+            &method.name,
+            AgentHit::SignIn(i),
+            i == 0,
+            hits,
+        );
+        top += 34.0;
+        if !method.description.is_empty() {
+            for line in wrap(frame, app.fonts.ui_small, &method.description, button_w) {
+                ui_text_small(
+                    frame,
+                    app,
+                    x,
+                    Rect::new(x, top, button_w, 18.0),
+                    &line,
+                    p.text_dim,
+                    feed,
+                );
+                top += 18.0;
+            }
+            top += 6.0;
+        }
+    }
+    if app.agent.signing_in {
+        let rect = Rect::new(x, top + 4.0, button_w, 28.0);
+        small_button(
+            app,
+            frame,
+            rect,
+            t!("agent-sign-in-retry"),
+            AgentHit::Retry,
+            true,
+            hits,
+        );
+    }
+}
+
 /// The saved conversations of this folder, under the empty state.
 fn draw_history(
     app: &App,
@@ -302,8 +380,14 @@ fn draw_session(
 
     let feed = Rect::new(rect.x, rect.y, rect.w, (bottom - rect.y).max(0.0));
     app.agent.feed = feed;
+    let signing = (app.agent.agent.as_ref()).and_then(|a| match &a.state {
+        State::SignIn(message) => Some(message.clone()),
+        _ => None,
+    });
     if app.agent.agent.is_none() {
         draw_empty(app, frame, feed, hits);
+    } else if let Some(message) = signing {
+        draw_sign_in(app, frame, feed, &message, hits);
     } else {
         draw_feed(app, frame, feed, hits);
     }
