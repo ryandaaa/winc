@@ -17,6 +17,7 @@ use crate::field::TextField;
 mod files;
 pub(crate) mod history;
 mod input;
+pub(crate) mod mention;
 
 /// An agent Winc knows how to start.
 pub(crate) struct Preset {
@@ -95,6 +96,8 @@ pub enum AgentHit {
     History(usize),
     /// Forget a saved conversation.
     Forget(usize),
+    /// Pick an item of the completion list.
+    Mention(usize),
     /// A link in a message (index into the panel's targets).
     Link(usize),
     /// A choice the agent offered (index into the panel's targets): sends it.
@@ -151,6 +154,11 @@ pub(crate) struct AgentPanel {
     pub(crate) toggled: std::collections::HashSet<String>,
     /// Saved conversations, newest first (read when the panel opens).
     pub(crate) history: Vec<history::Saved>,
+    /// The completion list of the message box, and its selected item.
+    pub(crate) mentions: Vec<mention::Mention>,
+    pub(crate) mention: usize,
+    /// The word the list was made for: its start and text.
+    pub(crate) mention_word: Option<(usize, String)>,
     /// Link addresses and choice texts of the last frame; [`AgentHit::Link`] and
     /// [`AgentHit::Answer`] index into it.
     pub(crate) targets: Vec<String>,
@@ -185,6 +193,9 @@ impl Default for AgentPanel {
             picker: None,
             targets: Vec::new(),
             history: Vec::new(),
+            mentions: Vec::new(),
+            mention: 0,
+            mention_word: None,
             toggled: std::collections::HashSet::new(),
             queued: None,
         }

@@ -12,6 +12,22 @@ impl App {
         let shift = self.pointer.modifiers.shift_key();
         match &event.logical_key {
             Key::Named(NamedKey::Escape) if self.agent.picker.is_some() => self.agent.picker = None,
+            Key::Named(NamedKey::Escape) if self.agent_mentions_shown() => {
+                self.dismiss_agent_mentions();
+                return;
+            }
+            Key::Named(NamedKey::ArrowUp) if self.agent_mentions_shown() => {
+                self.move_agent_mention(-1);
+            }
+            Key::Named(NamedKey::ArrowDown) if self.agent_mentions_shown() => {
+                self.move_agent_mention(1);
+            }
+            Key::Named(NamedKey::Enter | NamedKey::Tab)
+                if self.agent_mentions_shown() && !shift =>
+            {
+                self.accept_agent_mention(self.agent.mention);
+                return;
+            }
             Key::Named(NamedKey::Enter) if self.agent.permission.is_some() && !shift => {
                 let allow = (self.agent.permission.as_ref())
                     .and_then(|r| r.options.iter().position(|o| o.allows()))
@@ -39,6 +55,7 @@ impl App {
             }
             _ => self.on_key_field(event, base, cmd),
         }
+        self.refresh_agent_mentions();
         self.request_redraw();
     }
 
@@ -65,6 +82,7 @@ impl App {
         }
         if self.agent.input.view.area.contains(x, y) {
             self.click_field(x, y);
+            self.refresh_agent_mentions();
             self.request_redraw();
             return true;
         }
@@ -85,6 +103,7 @@ impl App {
             Some(AgentHit::Reject(index)) => self.reject_agent_change(index),
             Some(AgentHit::AcceptAll) => self.accept_all_agent_changes(),
             Some(AgentHit::History(i)) => self.resume_agent_thread(i),
+            Some(AgentHit::Mention(i)) => self.accept_agent_mention(i),
             Some(AgentHit::Forget(i)) => self.forget_agent_thread(i),
             Some(AgentHit::Link(i)) => {
                 if let Some(url) = self.agent.targets.get(i).cloned() {

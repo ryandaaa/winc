@@ -16,7 +16,7 @@ pub use client::{
 };
 pub use terminal::Exit;
 pub use thread::{
-    Applied, Diff, Entry, Location, Mode, PlanEntry, Status, Thread, ToolCall, ToolKind,
+    Applied, Command, Diff, Entry, Location, Mode, PlanEntry, Status, Thread, ToolCall, ToolKind,
 };
 pub use transport::Launch;
 

@@ -193,6 +193,17 @@ pub struct Mode {
     pub name: String,
 }
 
+/// A slash command the agent offers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Command {
+    /// Its name, without the slash.
+    pub name: String,
+    /// What it does.
+    pub description: String,
+    /// A hint for its argument, when it takes one.
+    pub hint: Option<String>,
+}
+
 /// What an update changed, for the client to react to.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Applied {
@@ -209,8 +220,8 @@ pub struct Thread {
     pub modes: Vec<Mode>,
     /// The current mode's id.
     pub mode: Option<String>,
-    /// Slash commands the agent offers (names without the slash).
-    pub commands: Vec<String>,
+    /// Slash commands the agent offers.
+    pub commands: Vec<Command>,
     /// Models the agent offers.
     pub models: Vec<Mode>,
     /// The current model's id.
@@ -417,8 +428,14 @@ impl Thread {
                     .and_then(Json::as_array)
                     .unwrap_or(&[])
                     .iter()
-                    .map(|c| str_field(c, "name"))
-                    .filter(|n| !n.is_empty())
+                    .map(|c| Command {
+                        name: str_field(c, "name"),
+                        description: str_field(c, "description"),
+                        hint: (c.get("input").and_then(|i| i.get("hint")))
+                            .and_then(Json::as_str)
+                            .map(str::to_owned),
+                    })
+                    .filter(|c| !c.name.is_empty())
                     .collect();
             }
             _ => {}

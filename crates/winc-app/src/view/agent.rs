@@ -212,6 +212,49 @@ fn draw_picker(
     hits.splice(0..0, spots);
 }
 
+/// The completion list of the message box, just above it, as wide as it.
+fn draw_mentions(
+    app: &App,
+    frame: &mut Frame<'_>,
+    compose: Rect,
+    clip: Rect,
+    hits: &mut Vec<(Rect, AgentHit)>,
+) {
+    let p = &*app.palette;
+    let small = app.fonts.ui_small;
+    let row_h = 26.0;
+    let items = &app.agent.mentions;
+    let room = ((compose.y - clip.y - 12.0) / row_h).floor().max(1.0) as usize;
+    let shown = items.len().min(room);
+    let h = shown as f32 * row_h + 8.0;
+    let card = Rect::new(compose.x, compose.y - 4.0 - h, compose.w, h);
+    draw_card_frame(frame, p, card, 8.0);
+    frame.rounded(card, 8.0, p.popup_bg);
+    let mut spots = Vec::new();
+    for (i, item) in items.iter().enumerate().take(shown) {
+        let row = Rect::new(
+            card.x + 4.0,
+            card.y + 4.0 + i as f32 * row_h,
+            card.w - 8.0,
+            row_h,
+        );
+        if i == app.agent.mention {
+            frame.rect_clipped(row, RADIUS_ROW, p.selected_inactive, card);
+        } else if app.pointer.hover == Hover::Agent(AgentHit::Mention(i)) {
+            frame.rect_clipped(row, RADIUS_ROW, p.hover, card);
+        }
+        let end = ui_text_small(frame, app, row.x + 8.0, row, &item.label, p.text, card);
+        if !item.detail.is_empty() {
+            let room = (row.right() - 8.0 - end - 12.0).max(0.0);
+            let detail = ellipsize(frame, &item.detail, small, room);
+            ui_text_small(frame, app, end + 12.0, row, &detail, p.text_dim, card);
+        }
+        spots.push((row, AgentHit::Mention(i)));
+    }
+    spots.push((card, AgentHit::Mention(usize::MAX)));
+    hits.splice(0..0, spots);
+}
+
 /// A running agent: the conversation and the message box.
 fn draw_session(
     app: &mut App,
@@ -269,6 +312,9 @@ fn draw_session(
     {
         let above = Rect::new(button.x, compose.y, button.w, button.h);
         draw_picker(app, frame, open, above, rect, hits);
+    }
+    if app.agent_mentions_shown() {
+        draw_mentions(app, frame, compose, rect, hits);
     }
     caret
 }
