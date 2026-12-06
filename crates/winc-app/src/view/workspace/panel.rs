@@ -961,6 +961,13 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
             let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
             Some((rect, crate::view::status::update_tooltip(app)?))
         }
+        Hover::Status(item @ crate::app::StatusItem::Agent) => {
+            let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
+            Some((
+                rect,
+                with_key(t!("cmd-toggle-agent"), Some(Action::ToggleAgent)),
+            ))
+        }
         Hover::Status(item @ crate::app::StatusItem::Settings) => {
             let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
             Some((rect, with_key(t!("cmd-settings"), Some(Action::Settings))))

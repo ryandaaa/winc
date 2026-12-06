@@ -484,6 +484,7 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
 
     draw_other_terminal_toggle(app, frame, bar, &mut right, &mut status_hits);
     draw_git_panel_toggle(app, frame, bar, &mut right, &mut status_hits);
+    draw_agent_toggle(app, frame, bar, &mut right, &mut status_hits);
 
     // 远程模块开着时终端开关左边是连接远端主机的按钮：点击打开主机面板。打开的目录在远端
     // 主机上时图标亮，否则灰。出现、消失的方式与终端开关相同。
@@ -1052,6 +1053,29 @@ fn draw_git_panel_toggle(
     if enabled {
         hits.push((pill, item));
     }
+}
+
+/// Draws the agent panel button: lit while the agent tab shows. `right` moves left past it.
+fn draw_agent_toggle(
+    app: &App,
+    frame: &mut Frame<'_>,
+    bar: Rect,
+    right: &mut f32,
+    hits: &mut Vec<(Rect, StatusItem)>,
+) {
+    let p = &*app.palette;
+    let item = StatusItem::Agent;
+    let (pill, center) = icon_slot(bar, right, BOX_INK, 1.0);
+    let hovered = app.pointer.hover == Hover::Status(item);
+    draw_button(frame, p, pill, bar, hovered, false);
+    let lit = app.agent_tab_shown() || hovered;
+    icons::sparkle(
+        frame,
+        center,
+        if lit { p.accent } else { p.text_muted },
+        bar,
+    );
+    hits.push((pill, item));
 }
 
 #[cfg(test)]

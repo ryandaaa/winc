@@ -210,9 +210,28 @@ impl App {
     /// Shows the agent panel, or hides it when it has the focus.
     pub(in crate::app) fn toggle_agent_panel(&mut self) {
         if self.agent_tab_shown() && self.focus == Focus::Agent {
+            self.hide_agent_panel();
+        } else {
+            self.show_agent_tab();
+        }
+    }
+
+    /// The status bar button: hides the panel while it shows, otherwise shows it.
+    pub(in crate::app) fn click_agent_button(&mut self) {
+        if self.agent_tab_shown() {
+            self.hide_agent_panel();
+        } else {
+            self.show_agent_tab();
+        }
+    }
+
+    /// Hides the agent tab (the agent keeps running); its dock closes when nothing else is in it.
+    fn hide_agent_panel(&mut self) {
+        {
             let dock = self.aux_tab_dock(AuxTab::Agent);
             self.agent.in_panel = false;
-            if self.terminal.dock(dock).open && !self.has_aux_tabs_in(dock) {
+            let others = self.aux_tabs_in(dock).iter().any(|t| *t != AuxTab::Agent);
+            if self.terminal.dock(dock).open && !others && !self.terminal.dock_has_tabs(dock) {
                 self.set_dock_open(dock, false);
             }
             if self.editor.active.is_some() {
@@ -220,8 +239,6 @@ impl App {
             }
             self.relayout();
             self.request_redraw();
-        } else {
-            self.show_agent_tab();
         }
     }
 
