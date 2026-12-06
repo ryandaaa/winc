@@ -167,3 +167,21 @@ fn base64_pads() {
     assert_eq!(base64(b"fo"), "Zm8=");
     assert_eq!(base64(b"foobar"), "Zm9vYmFy");
 }
+
+#[test]
+fn diff_lines_keep_context_around_changes() {
+    let diff = crate::Diff {
+        path: "a".into(),
+        old: Some("1\n2\n3\n4\n5\n6\n7\n8\n9\n".into()),
+        new: "1\n2\nthree\n4\n5\n6\n7\n8\nnine\n".into(),
+    };
+    let lines: Vec<String> = diff
+        .lines(1)
+        .into_iter()
+        .map(|(k, l)| format!("{k}{l}"))
+        .collect();
+    assert_eq!(
+        lines,
+        [" 2", "-3", "+three", " 4", "~", " 8", "-9", "+nine"]
+    );
+}

@@ -232,12 +232,24 @@ fn tool_card(
         };
         details = format!("{}\n{end}", details.trim_end());
     }
-    let output: Vec<&str> = match expanded {
-        true => details.trim_end().lines().collect(),
-        false => Vec::new(),
+    // An edit shows its changed lines, a command or anything else its text.
+    let diff = terminal.is_none() && !tool.diffs.is_empty();
+    if diff {
+        details = String::from("diff");
+    }
+    let output: Vec<(char, String)> = match (expanded, diff) {
+        (false, _) => Vec::new(),
+        (true, true) => diff_lines(tool),
+        (true, false) => (details.trim_end().lines())
+            .map(|l| (' ', l.to_owned()))
+            .collect(),
     };
-    let skipped = output.len().saturating_sub(OUTPUT_MAX);
-    let output = &output[skipped..];
+    // Command output keeps its end, a diff its start.
+    let extra = output.len().saturating_sub(OUTPUT_MAX);
+    let output = match diff {
+        true => &output[..output.len() - extra],
+        false => &output[extra..],
+    };
     let reviews: Vec<usize> = (app.agent.reviews.iter().enumerate())
         .filter(|(_, r)| touches(tool, &r.path))
         .map(|(i, _)| i)
@@ -320,22 +332,38 @@ fn tool_card(
     if !output.is_empty() {
         let well = Rect::new(card.x + 8.0, y, card.w - 16.0, output_h - 6.0);
         frame.rect_clipped(well, 5.0, p.selected_inactive.alpha(0.5), clip);
-        for (i, line) in output.iter().enumerate() {
+        for (i, (kind, line)) in output.iter().enumerate() {
             let row = Rect::new(
                 well.x + 8.0,
                 y + 2.0 + i as f32 * OUTPUT_LINE,
                 well.w - 16.0,
                 OUTPUT_LINE,
             );
-            let text = ellipsize(frame, line, small, row.w);
+            let (color, tint) = match kind {
+                '+' => (p.git_added, Some(p.git_added.alpha(0.12))),
+                '-' => (p.git_deleted, Some(p.git_deleted.alpha(0.12))),
+                '#' => (p.text, None),
+                '~' => (p.text_dim, None),
+                _ => (p.text_muted, None),
+            };
+            if let Some(tint) = tint {
+                let band = Rect::new(well.x, row.y, well.w, row.h);
+                frame.rect_clipped(band, 0.0, tint, clip.intersect(well));
+            }
+            let shown = match kind {
+                '+' | '-' => format!("{kind} {line}"),
+                '~' => "\u{22ef}".to_owned(),
+                _ if diff && *kind == ' ' => format!("  {line}"),
+                _ => line.clone(),
+            };
+            let text = ellipsize(frame, &shown, small, row.w);
             let baseline = ui_baseline(app, row, small);
-            frame.text(
-                Font::mono(small),
-                (row.x, baseline),
-                &text,
-                p.text_muted,
-                clip.intersect(well),
-            );
+            let font = if *kind == '#' {
+                Font::ui(small)
+            } else {
+                Font::mono(small)
+            };
+            frame.text(font, (row.x, baseline), &text, color, clip.intersect(well));
         }
         y += output_h;
     }
@@ -429,4 +457,19 @@ fn permission_card(
         ry += 30.0;
     }
     h
+}
+
+/// The changed lines of an edit's diffs, each file under its name when there are several.
+fn diff_lines(tool: &ToolCall) -> Vec<(char, String)> {
+    let several = tool.diffs.len() > 1;
+    let mut out = Vec::new();
+    for diff in &tool.diffs {
+        if several {
+            let name = (diff.path.file_name())
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            out.push(('#', name));
+        }
+        out.extend(diff.lines(2));
+    }
+    out
 }

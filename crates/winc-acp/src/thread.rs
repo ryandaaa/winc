@@ -99,6 +99,85 @@ impl Diff {
     }
 }
 
+impl Diff {
+    /// The changed lines with `context` unchanged lines around them: `' '`, `'+'` or `'-'` and
+    /// the line. Changes far apart are separated by a `'~'` line.
+    pub fn lines(&self, context: usize) -> Vec<(char, String)> {
+        let old: Vec<&str> = self.old.as_deref().unwrap_or("").lines().collect();
+        let new: Vec<&str> = self.new.lines().collect();
+        let all = edit_script(&old, &new);
+        // Keep each line within `context` of a change.
+        let changed: Vec<usize> = (all.iter().enumerate())
+            .filter(|(_, (kind, _))| *kind != ' ')
+            .map(|(i, _)| i)
+            .collect();
+        let near = |i: usize| {
+            let at = changed.partition_point(|&c| c < i.saturating_sub(context));
+            changed.get(at).is_some_and(|&c| c <= i + context)
+        };
+        let mut out = Vec::new();
+        let mut last = None;
+        for (i, (kind, line)) in all.into_iter().enumerate() {
+            if !near(i) {
+                continue;
+            }
+            if last.is_some_and(|l| l + 1 < i) {
+                out.push(('~', String::new()));
+            }
+            out.push((kind, line.to_owned()));
+            last = Some(i);
+        }
+        out
+    }
+}
+
+/// Every line of `a` and `b` in order, marked `' '` (both), `'-'` (only `a`) or `'+'` (only
+/// `b`). A very large change in the middle is shown as all removed, then all added.
+fn edit_script<'a>(a: &[&'a str], b: &[&'a str]) -> Vec<(char, &'a str)> {
+    let head = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+    let tail = (a[head..].iter().rev())
+        .zip(b[head..].iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count();
+    let (ma, mb) = (&a[head..a.len() - tail], &b[head..b.len() - tail]);
+    let mut out: Vec<(char, &str)> = a[..head].iter().map(|l| (' ', *l)).collect();
+    if ma.len() * mb.len() > 4_000_000 {
+        out.extend(ma.iter().map(|l| ('-', *l)));
+        out.extend(mb.iter().map(|l| ('+', *l)));
+    } else {
+        // table[i][j]: common lines of ma[i..] and mb[j..].
+        let w = mb.len() + 1;
+        let mut table = vec![0u32; (ma.len() + 1) * w];
+        for i in (0..ma.len()).rev() {
+            for j in (0..mb.len()).rev() {
+                table[i * w + j] = if ma[i] == mb[j] {
+                    table[(i + 1) * w + j + 1] + 1
+                } else {
+                    table[(i + 1) * w + j].max(table[i * w + j + 1])
+                };
+            }
+        }
+        let (mut i, mut j) = (0, 0);
+        while i < ma.len() || j < mb.len() {
+            if i < ma.len() && j < mb.len() && ma[i] == mb[j] {
+                out.push((' ', ma[i]));
+                i += 1;
+                j += 1;
+            } else if i < ma.len()
+                && (j == mb.len() || table[(i + 1) * w + j] >= table[i * w + j + 1])
+            {
+                out.push(('-', ma[i]));
+                i += 1;
+            } else {
+                out.push(('+', mb[j]));
+                j += 1;
+            }
+        }
+    }
+    out.extend(a[a.len() - tail..].iter().map(|l| (' ', *l)));
+    out
+}
+
 /// Length of the longest common subsequence of two line lists (bounded work for big files).
 fn lcs(a: &[&str], b: &[&str]) -> usize {
     // Trim the common head and tail first: most edits are local.

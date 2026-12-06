@@ -260,7 +260,10 @@ pub(crate) fn agent_choices() -> Vec<(String, Launch)> {
 pub(crate) fn tool_expanded(panel: &AgentPanel, tool: &winc_acp::ToolCall) -> bool {
     // Failed calls and commands still running open by default.
     let running = tool.terminal.is_some() && !tool.status.finished();
-    (tool.status == winc_acp::Status::Failed || running) != panel.toggled.contains(&tool.id)
+    // An edit waiting for permission shows what it would change.
+    let asking = (panel.permission.as_ref()).is_some_and(|r| r.tool_call == tool.id);
+    (tool.status == winc_acp::Status::Failed || running || asking)
+        != panel.toggled.contains(&tool.id)
 }
 
 impl App {
