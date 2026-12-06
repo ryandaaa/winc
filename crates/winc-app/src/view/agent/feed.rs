@@ -140,10 +140,11 @@ pub(super) fn layout(
         y += h + GAP;
     }
     // Still working, nothing visible yet: a "thinking" row.
-    let quiet = !matches!(
-        agent.thread.entries.last(),
-        Some(Entry::Agent(_) | Entry::Thought(_))
-    );
+    let quiet = match agent.thread.entries.last() {
+        Some(Entry::Agent(_) | Entry::Thought(_)) => false,
+        Some(Entry::Tool(tool)) => tool.status.finished(),
+        _ => true,
+    };
     if agent.busy() && app.agent.permission.is_none() && quiet {
         if draw {
             let row = Rect::new(area.x, y, area.w, LINE);
