@@ -11,6 +11,7 @@ impl App {
     pub(in crate::app) fn on_key_agent(&mut self, event: &KeyEvent, base: &str, cmd: bool) {
         let shift = self.pointer.modifiers.shift_key();
         match &event.logical_key {
+            Key::Named(NamedKey::Escape) if self.agent.picker => self.agent.picker = false,
             Key::Named(NamedKey::Enter) if self.agent.permission.is_some() && !shift => {
                 let allow = (self.agent.permission.as_ref())
                     .and_then(|r| r.options.iter().position(|o| o.allows()))
@@ -55,13 +56,20 @@ impl App {
             return false;
         }
         self.focus = Focus::Agent;
+        let target = hit(&self.agent.hits, x, y);
+        if self.agent.picker && !matches!(target, Some(AgentHit::Picker | AgentHit::Choose(_))) {
+            self.agent.picker = false;
+            self.request_redraw();
+            return true;
+        }
         if self.agent.input.view.area.contains(x, y) {
             self.click_field(x, y);
             self.request_redraw();
             return true;
         }
-        match hit(&self.agent.hits, x, y) {
-            Some(AgentHit::Start(index)) => self.start_agent(index),
+        match target {
+            Some(AgentHit::Picker) => self.agent.picker = !self.agent.picker,
+            Some(AgentHit::Choose(index)) => self.choose_agent(index),
             Some(AgentHit::Send) => self.send_agent_message(),
             Some(AgentHit::Stop) => self.stop_agent_turn(),
             Some(AgentHit::Mode) => self.next_agent_mode(),

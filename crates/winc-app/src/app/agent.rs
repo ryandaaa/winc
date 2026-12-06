@@ -64,8 +64,10 @@ pub(crate) struct Review {
 /// A clickable spot in the panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentHit {
-    /// An agent in the empty panel (index into the agent list).
-    Start(usize),
+    /// Open or close the agent dropdown.
+    Picker,
+    /// An agent in the dropdown (index into [`agent_choices`]).
+    Choose(usize),
     /// Send the message.
     Send,
     /// Stop the running turn.
@@ -122,6 +124,12 @@ pub(crate) struct AgentPanel {
     pub(crate) feed: Rect,
     /// Clickable spots at the last frame.
     pub(crate) hits: Vec<(Rect, AgentHit)>,
+    /// The agent the next conversation starts with (index into [`agent_choices`]).
+    pub(crate) choice: usize,
+    /// The agent dropdown is open.
+    pub(crate) picker: bool,
+    /// The first message, sent once the agent has started.
+    pub(crate) queued: Option<String>,
     /// The caret of the message box at the last frame, for the input method.
     pub(crate) caret: Option<Rect>,
 }
@@ -145,6 +153,9 @@ impl Default for AgentPanel {
             feed: Rect::default(),
             hits: Vec::new(),
             caret: None,
+            choice: 0,
+            picker: false,
+            queued: None,
         }
     }
 }
@@ -300,7 +311,20 @@ impl App {
         self.agent.agent = None;
         self.agent.permission = None;
         self.agent.error = None;
+        self.agent.queued = None;
         self.agent.scroll = 0.0;
+        self.request_redraw();
+    }
+
+    /// Picks agent `index` in the dropdown; a running agent of another kind is replaced.
+    pub(in crate::app) fn choose_agent(&mut self, index: usize) {
+        self.agent.picker = false;
+        let changed = index != self.agent.choice;
+        self.agent.choice = index;
+        if changed && self.agent.agent.is_some() {
+            self.new_agent_thread();
+            self.start_agent(index);
+        }
         self.request_redraw();
     }
 
@@ -312,7 +336,15 @@ impl App {
         let events = agent.poll();
         for event in events {
             match event {
-                Event::Ready | Event::TurnEnded(_) => {}
+                Event::Ready => {
+                    if let Some(text) = self.agent.queued.take() {
+                        let files = self.agent_files(&text);
+                        if let Some(agent) = &mut self.agent.agent {
+                            agent.prompt(&text, &files);
+                        }
+                    }
+                }
+                Event::TurnEnded(_) => {}
                 Event::Updated(applied) => {
                     if let Some(at) = applied.locations.last() {
                         self.follow_agent(&at.path.clone(), at.line);
@@ -343,6 +375,9 @@ impl App {
                     }
                 }
                 Event::Failed(error) => {
+                    if let Some(text) = self.agent.queued.take() {
+                        self.agent.input.set_text(&text);
+                    }
                     self.agent.error = Some(error);
                     self.agent.permission = None;
                 }
@@ -351,18 +386,38 @@ impl App {
         self.request_redraw();
     }
 
-    /// Sends the message in the input, with the files named `@path` attached.
+    /// Sends the message in the input, with the files named `@path` attached. With no agent
+    /// running, the chosen agent starts and gets the message once it is ready.
     pub(in crate::app) fn send_agent_message(&mut self) {
         let text = self.agent.input.text().trim().to_owned();
+        if text.is_empty() {
+            return;
+        }
+        if self.agent.agent.is_none() {
+            self.start_agent(self.agent.choice);
+            if self.agent.agent.is_some() {
+                self.agent.queued = Some(text);
+                self.agent.input.set_text("");
+            }
+            return;
+        }
+        let files = self.agent_files(&text);
         let Some(agent) = &mut self.agent.agent else {
             return;
         };
-        if text.is_empty() || agent.state != State::Ready {
+        if agent.state != State::Ready {
             return;
         }
+        agent.prompt(&text, &files);
+        self.agent.input.set_text("");
+        self.agent.scroll = 0.0;
+        self.request_redraw();
+    }
+
+    /// The existing files named `@path` in `text` (relative to the project folder).
+    fn agent_files(&self, text: &str) -> Vec<PathBuf> {
         let root = self.editor.root().map(Path::to_path_buf);
-        let files: Vec<PathBuf> = text
-            .split_whitespace()
+        text.split_whitespace()
             .filter_map(|word| word.strip_prefix('@'))
             .map(|name| name.trim_end_matches([',', '.', ';', ':', ')']))
             .filter(|name| !name.is_empty())
@@ -371,11 +426,7 @@ impl App {
                 _ => PathBuf::from(name),
             })
             .filter(|path| winc_backend::fs::is_file(path))
-            .collect();
-        agent.prompt(&text, &files);
-        self.agent.input.set_text("");
-        self.agent.scroll = 0.0;
-        self.request_redraw();
+            .collect()
     }
 
     /// Stops the running turn; a pending question is answered "cancelled".

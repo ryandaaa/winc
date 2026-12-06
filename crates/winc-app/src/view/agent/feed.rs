@@ -116,6 +116,20 @@ pub(super) fn layout(
             }
         }
     }
+    // The first message waits until the agent has started.
+    if let Some(text) = &app.agent.queued {
+        let lines = wrap(frame, size, text, area.w - 24.0);
+        let h = lines.len() as f32 * LINE + 14.0;
+        if draw {
+            let bubble = Rect::new(area.x, y, area.w, h);
+            frame.rect_clipped(bubble, 8.0, p.selected_inactive, clip);
+            for (i, line) in lines.iter().enumerate() {
+                let row = Rect::new(area.x + 12.0, y + 7.0 + i as f32 * LINE, area.w, LINE);
+                draw_mentions(app, frame, row, line, clip);
+            }
+        }
+        y += h + GAP;
+    }
     // Still working, nothing visible yet: a "thinking" row.
     let quiet = !matches!(
         agent.thread.entries.last(),

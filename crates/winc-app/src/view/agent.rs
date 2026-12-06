@@ -29,58 +29,66 @@ pub(in crate::view) fn draw_agent(app: &mut App, frame: &mut Frame<'_>) -> Optio
         return None;
     }
     let mut hits = Vec::new();
-    let caret = if app.agent.agent.is_none() {
-        app.agent.input.view.area = Rect::default();
-        draw_choices(app, frame, rect, &mut hits);
-        None
-    } else {
-        draw_session(app, frame, rect, &mut hits)
-    };
+    let caret = draw_session(app, frame, rect, &mut hits);
     app.agent.hits = hits;
     caret
 }
 
-/// The empty panel: a heading and the agents that can be started.
-fn draw_choices(app: &App, frame: &mut Frame<'_>, rect: Rect, hits: &mut Vec<(Rect, AgentHit)>) {
+/// The panel before the first message: a heading, and why the last start failed.
+fn draw_empty(app: &App, frame: &mut Frame<'_>, feed: Rect) {
     let p = &*app.palette;
-    let choices = agent_choices();
-    let row_h = 40.0;
-    let list_h = choices.len() as f32 * (row_h + 6.0);
-    let span = Rect::new(rect.x, rect.y, rect.w, (rect.h - list_h).max(80.0));
     let mut top = draw_empty_state(
         app,
         frame,
-        (rect, span),
+        (feed, feed),
         t!("agent-empty-title"),
         Some(t!("agent-empty-detail")),
-    ) + 12.0;
+    ) + 8.0;
     if let Some(error) = &app.agent.error {
-        for line in wrap(frame, app.fonts.ui_small, error, rect.w - 2.0 * PAD) {
-            let row = Rect::new(rect.x + PAD, top, rect.w - 2.0 * PAD, 18.0);
-            ui_text_small(frame, app, row.x, row, &line, p.error, rect);
+        for line in wrap(frame, app.fonts.ui_small, error, feed.w - 2.0 * PAD) {
+            let w = frame.measure(Font::ui(app.fonts.ui_small), &line);
+            let row = Rect::new(feed.x, top, feed.w, 18.0);
+            let x = feed.x + ((feed.w - w) / 2.0).max(PAD);
+            ui_text_small(frame, app, x, row, &line, p.error, feed);
             top += 18.0;
         }
-        top += 8.0;
     }
-    let w = (rect.w - 2.0 * PAD).min(360.0);
-    let x = (rect.x + (rect.w - w) / 2.0).round();
+}
+
+/// The agent dropdown, opened upwards from the top of `button`. Its spots go first in `hits`: it lies on
+/// top of everything else.
+fn draw_picker(
+    app: &App,
+    frame: &mut Frame<'_>,
+    button: Rect,
+    clip: Rect,
+    hits: &mut Vec<(Rect, AgentHit)>,
+) {
+    let p = &*app.palette;
+    let choices = agent_choices();
+    let small = app.fonts.ui_small;
+    let row_h = 28.0;
+    let w = (clip.w - 2.0 * PAD).min(340.0);
+    let h = choices.len() as f32 * row_h + 8.0;
+    let card = Rect::new(button.x, button.y - 4.0 - h, w, h);
+    draw_card_frame(frame, p, card, 8.0);
+    frame.rounded(card, 8.0, p.popup_bg);
+    let mut spots = Vec::new();
     for (i, (name, launch)) in choices.iter().enumerate() {
-        let row = Rect::new(x, top, w, row_h);
-        let hovered = app.pointer.hover == Hover::Agent(AgentHit::Start(i));
-        frame.rect_clipped(
-            row,
-            RADIUS_ROW,
-            if hovered {
-                p.hover
-            } else {
-                p.selected_inactive.alpha(0.5)
-            },
-            rect,
+        let row = Rect::new(
+            card.x + 4.0,
+            card.y + 4.0 + i as f32 * row_h,
+            card.w - 8.0,
+            row_h,
         );
-        let badge = Rect::new(row.x + 8.0, row.y + 8.0, 24.0, 24.0);
-        frame.rect_clipped(badge, 6.0, p.accent.alpha(0.14), rect);
-        icons::sparkle(frame, center(badge), p.accent, rect);
-        ui_text(frame, app, badge.right() + 10.0, row, name, p.text, rect);
+        let hovered = app.pointer.hover == Hover::Agent(AgentHit::Choose(i));
+        if hovered {
+            frame.rect_clipped(row, RADIUS_ROW, p.hover, card);
+        }
+        if i == app.agent.choice {
+            icons::check(frame, (row.x + 12.0, center(row).1), 9.0, p.accent, card);
+        }
+        let end = ui_text_small(frame, app, row.x + 26.0, row, name, p.text, card);
         let command = std::iter::once(launch.command.as_str())
             .chain(
                 launch
@@ -91,20 +99,22 @@ fn draw_choices(app: &App, frame: &mut Frame<'_>, rect: Rect, hits: &mut Vec<(Re
             )
             .collect::<Vec<_>>()
             .join(" ");
-        let room = row.w * 0.45;
-        let command = ellipsize(frame, &command, app.fonts.ui_small, room);
-        let cw = frame.measure(Font::mono(app.fonts.ui_small), &command);
-        let baseline = ui_baseline(app, row, app.fonts.ui_small);
+        // The command is drawn monospaced, wider than the interface font it is cut with.
+        let room = ((row.right() - 10.0 - end - 16.0) * 0.8).max(0.0);
+        let command = ellipsize(frame, &command, small, room);
+        let cw = frame.measure(Font::mono(small), &command);
+        let baseline = ui_baseline(app, row, small);
         frame.text(
-            Font::mono(app.fonts.ui_small),
-            (row.right() - 12.0 - cw, baseline),
+            Font::mono(small),
+            (row.right() - 10.0 - cw, baseline),
             &command,
             p.text_dim,
-            rect,
+            card,
         );
-        hits.push((row, AgentHit::Start(i)));
-        top += row_h + 6.0;
+        spots.push((row, AgentHit::Choose(i)));
     }
+    spots.push((card, AgentHit::Picker));
+    hits.splice(0..0, spots);
 }
 
 /// A running agent: the conversation and the message box.
@@ -134,7 +144,7 @@ fn draw_session(
         draw_area_field(app, frame, area, &mut field, wrap_, placeholder, focused)
     });
     app.agent.input = field;
-    draw_toolbar(app, frame, compose, hits);
+    let picker = draw_toolbar(app, frame, compose, hits);
 
     // The changes waiting for review sit right above the message box.
     let mut bottom = compose.y - 8.0;
@@ -154,6 +164,20 @@ fn draw_session(
 
     let feed = Rect::new(rect.x, rect.y, rect.w, (bottom - rect.y).max(0.0));
     app.agent.feed = feed;
+    if app.agent.agent.is_none() {
+        draw_empty(app, frame, feed);
+    } else {
+        draw_feed(app, frame, feed, hits);
+    }
+    if app.agent.picker {
+        let above = Rect::new(picker.x, compose.y, picker.w, picker.h);
+        draw_picker(app, frame, above, rect, hits);
+    }
+    caret
+}
+
+/// The conversation, scrolled so its end shows unless the user scrolled up.
+fn draw_feed(app: &mut App, frame: &mut Frame<'_>, feed: Rect, hits: &mut Vec<(Rect, AgentHit)>) {
     let inner = Rect::new(feed.x + PAD, feed.y, feed.w - 2.0 * PAD, feed.h);
     let height = feed::layout(app, frame, inner, 0.0, None) + PAD;
     app.agent.content = height;
@@ -167,59 +191,90 @@ fn draw_session(
     frame.within(feed, |frame| {
         feed::layout(app, frame, inner, top, Some(hits));
     });
-    caret
 }
 
 /// The button row of the message box: agent and mode on the left; follow, new thread and
-/// send or stop on the right.
-fn draw_toolbar(app: &App, frame: &mut Frame<'_>, compose: Rect, hits: &mut Vec<(Rect, AgentHit)>) {
+/// send or stop on the right. Returns the dropdown button.
+fn draw_toolbar(
+    app: &App,
+    frame: &mut Frame<'_>,
+    compose: Rect,
+    hits: &mut Vec<(Rect, AgentHit)>,
+) -> Rect {
     let p = &*app.palette;
     let row = Rect::new(compose.x, compose.bottom() - TOOLBAR, compose.w, TOOLBAR);
-    let Some(agent) = &app.agent.agent else {
-        return;
-    };
-    let mut x = row.x + 10.0;
-    let state = match &agent.state {
-        State::Starting => Some(t!("agent-starting", name = app.agent.name.as_str())),
-        State::Failed(_) => Some(t!("agent-stopped").to_owned()),
-        _ => None,
-    };
+    let agent = app.agent.agent.as_ref();
     let cy = center(row).1;
-    if matches!(agent.state, State::Starting) {
+    let small = app.fonts.ui_small;
+    let mut x = row.x + 6.0;
+    // The agent dropdown: the chosen agent's name and an arrow; a spinner while it starts.
+    let choices = agent_choices();
+    let chosen = choices
+        .get(app.agent.choice)
+        .map_or("", |(name, _)| name.as_str());
+    let starting = agent.is_some_and(|a| a.state == State::Starting);
+    let failed = agent.is_some_and(|a| matches!(a.state, State::Failed(_)));
+    let label = if starting {
+        t!("agent-starting", name = chosen)
+    } else if failed {
+        t!("agent-stopped").to_owned()
+    } else {
+        chosen.to_owned()
+    };
+    let lead = if starting { 16.0 } else { 0.0 };
+    let w = lead + frame.measure(Font::ui(small), &label) + 30.0;
+    let picker = Rect::new(x, row.y + 5.0, w, 22.0);
+    let hovered = app.pointer.hover == Hover::Agent(AgentHit::Picker);
+    draw_button(frame, p, picker, row, hovered, app.agent.picker);
+    if starting {
         icons::spinner(
             frame,
-            (x + 6.0, cy),
-            5.0,
+            (picker.x + 13.0, cy),
+            4.5,
             icons::spin_turn(),
             p.text_muted,
             row,
         );
-    } else {
-        icons::sparkle(frame, (x + 6.0, cy), p.accent, row);
     }
-    x += 18.0;
-    let name = agent.name.as_deref().unwrap_or(app.agent.name.as_str());
-    let name = state.as_deref().unwrap_or(name);
-    x = ui_text_small(frame, app, x, row, name, p.text_muted, row) + 8.0;
-    if let Some(mode) =
-        (agent.thread.mode.as_ref()).and_then(|m| agent.modes().iter().find(|x| &x.id == m))
+    ui_text_small(
+        frame,
+        app,
+        picker.x + 8.0 + lead,
+        picker,
+        &label,
+        p.text,
+        picker,
+    );
+    icons::chevron(
+        frame,
+        (picker.right() - 11.0, cy),
+        6.0,
+        icons::Direction::Down,
+        p.text_dim,
+        picker,
+    );
+    hits.push((picker, AgentHit::Picker));
+    x = picker.right() + 4.0;
+    if let Some(agent) = agent
+        && let Some(mode) =
+            (agent.thread.mode.as_ref()).and_then(|m| agent.modes().iter().find(|x| &x.id == m))
     {
-        let w = frame.measure(Font::ui(app.fonts.ui_small), &mode.name) + 28.0;
+        let w = frame.measure(Font::ui(small), &mode.name) + 28.0;
         let button = Rect::new(x, row.y + 5.0, w, 22.0);
         let hovered = app.pointer.hover == Hover::Agent(AgentHit::Mode);
-        draw_button(frame, p, button, row, hovered, true);
+        draw_button(frame, p, button, row, hovered, false);
         ui_text_small(
             frame,
             app,
             button.x + 8.0,
             button,
             &mode.name,
-            p.text,
+            p.text_muted,
             button,
         );
         icons::chevron(
             frame,
-            (button.right() - 9.0, cy),
+            (button.right() - 11.0, cy),
             6.0,
             icons::Direction::Down,
             p.text_dim,
@@ -228,9 +283,10 @@ fn draw_toolbar(app: &App, frame: &mut Frame<'_>, compose: Rect, hits: &mut Vec<
         hits.push((button, AgentHit::Mode));
     }
 
-    let busy = agent.busy() || app.agent.permission.is_some();
+    let busy = agent.is_some_and(|a| a.busy()) || app.agent.permission.is_some();
     let send = Rect::new(row.right() - 6.0 - 24.0, row.y + 4.0, 24.0, 24.0);
-    let can_send = agent.state == State::Ready && !app.agent.input.text().trim().is_empty();
+    let ready = agent.is_none_or(|a| a.state == State::Ready);
+    let can_send = ready && !app.agent.input.text().trim().is_empty();
     if busy {
         let hovered = app.pointer.hover == Hover::Agent(AgentHit::Stop);
         frame.rounded(send, 12.0, if hovered { p.error } else { p.text_muted });
@@ -268,7 +324,10 @@ fn draw_toolbar(app: &App, frame: &mut Frame<'_>, compose: Rect, hits: &mut Vec<
         hits.push((rect, hit));
     };
     button(AgentHit::Follow, frame);
-    button(AgentHit::New, frame);
+    if agent.is_some() {
+        button(AgentHit::New, frame);
+    }
+    picker
 }
 
 /// A small text button; `primary` fills it with the accent.
