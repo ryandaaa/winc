@@ -534,7 +534,7 @@ workspace-crumb-unsaved = [未保存]
 ## 智能体面板
 agent-tab = 智能体
 agent-empty-title = 与编程智能体协作
-agent-empty-detail = 智能体通过 Agent Client Protocol 在本机运行。请先在终端中登录。
+agent-empty-detail = 智能体通过 Agent Client Protocol 在本机运行。输入消息即可开始；输入 / 查看命令，输入 @ 附加文件。
 agent-start-failed = 无法启动 { $command }：{ $error }
 agent-save-failed = 无法保存文件
 agent-review-before = 修改前

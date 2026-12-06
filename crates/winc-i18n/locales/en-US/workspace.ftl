@@ -637,7 +637,7 @@ workspace-crumb-unsaved = [unsaved]
 ## Agent panel
 agent-tab = Agent
 agent-empty-title = Work with a coding agent
-agent-empty-detail = The agent runs on your machine through the Agent Client Protocol. Sign in to it in a terminal first.
+agent-empty-detail = The agent runs on your machine through the Agent Client Protocol. Type a message to start; type / for its commands and @ to attach files.
 agent-start-failed = Could not start { $command }: { $error }
 agent-save-failed = The file could not be saved
 agent-review-before = Before
