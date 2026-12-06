@@ -352,6 +352,7 @@ const EDITOR: &[Field] = &[
         },
     },
     bool_field!("highlightActiveBracketPair", highlight_active_bracket_pair),
+    bool_field!("rainbowBrackets", rainbow_brackets),
     bool_field!("smoothScrolling", smooth_scrolling),
     Field {
         key: "smoothCaretMovement",

@@ -221,6 +221,7 @@ impl SettingsPage {
                         S::BracketGuides,
                         S::BracketGuidesHorizontal,
                         S::HighlightActiveBracketPair,
+                        S::RainbowBrackets,
                     ],
                 ),
                 group(
@@ -532,9 +533,10 @@ impl Setting {
             S::Minimap | S::StickyScroll | S::RenderWhitespace | S::RenderLineEndings => {
                 SettingsPage::Editor
             }
-            S::BracketGuides | S::BracketGuidesHorizontal | S::HighlightActiveBracketPair => {
-                SettingsPage::Editor
-            }
+            S::BracketGuides
+            | S::BracketGuidesHorizontal
+            | S::HighlightActiveBracketPair
+            | S::RainbowBrackets => SettingsPage::Editor,
             S::UnsavedChanges => SettingsPage::Editor,
             S::WholeLines | S::CursorStyle | S::SmoothCaret => SettingsPage::Editor,
             S::CursorBlinking | S::DragAndDrop | S::AutoPair(_) => SettingsPage::Editor,

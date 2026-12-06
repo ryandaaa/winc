@@ -586,3 +586,5 @@ settings-import-invalid = 「{ $name }」不是有效的设置文件
 settings-import-failed = 无法导入设置：{ $error }
 settings-unified-title-bar = 统一标题栏
 settings-unified-title-bar-desc = 增加一行标题栏：左侧为窗口按钮，中间显示文件路径，右侧切换主题
+settings-rainbow-brackets = 彩虹括号
+settings-rainbow-brackets-desc = 按嵌套层级为括号和缩进参考线着色

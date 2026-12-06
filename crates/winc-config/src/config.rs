@@ -162,6 +162,8 @@ pub struct Config {
     pub bracket_pair_guides_horizontal: Option<BracketGuides>,
     /// 是否用更深的激活色高亮光标所在的括号对，默认为是。
     pub highlight_active_bracket_pair: Option<bool>,
+    /// Colour brackets and indent guides by nesting level (`editor.rainbowBrackets`), default off.
+    pub rainbow_brackets: Option<bool>,
     /// 差异单栏显示：新旧内容上下排列，默认为否（左右并排）。
     pub diff_inline: Option<bool>,
     /// 差异中较长的未更改内容折叠为一行，默认为是；关闭后差异打开时就是全部展开的。

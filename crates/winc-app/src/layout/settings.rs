@@ -147,6 +147,8 @@ pub enum Setting {
     BracketGuidesHorizontal,
     /// 用激活色高亮光标所在的括号对（`editor.highlightActiveBracketPair`）。
     HighlightActiveBracketPair,
+    /// Rainbow brackets and indent guides (`editor.rainbowBrackets`).
+    RainbowBrackets,
     /// 显示状态栏。
     StatusBar,
     /// 编辑器的标签按文件名加宽，不截短文件名。
@@ -475,6 +477,7 @@ impl Setting {
             S::BracketGuides => "editor.bracketPairGuides",
             S::BracketGuidesHorizontal => "editor.bracketPairGuidesHorizontal",
             S::HighlightActiveBracketPair => "editor.highlightActiveBracketPair",
+            S::RainbowBrackets => "editor.rainbowBrackets",
             S::StatusBar => "editor.statusBar",
             S::FullTabNames => "editor.fullTabNames",
             S::CloseTabOnDoubleClick => "editor.closeTabOnDoubleClick",
@@ -648,6 +651,7 @@ impl Setting {
             Setting::BracketGuides => t!("settings-bracket-guides"),
             Setting::BracketGuidesHorizontal => t!("settings-bracket-guides-horizontal"),
             Setting::HighlightActiveBracketPair => t!("settings-highlight-active-bracket-pair"),
+            Setting::RainbowBrackets => t!("settings-rainbow-brackets"),
             Setting::EditorRulers => t!("settings-editor-rulers"),
             Setting::StatusBar => t!("settings-status-bar"),
             Setting::FullTabNames => t!("settings-full-tab-names"),
@@ -833,6 +837,7 @@ impl Setting {
             Setting::HighlightActiveBracketPair => {
                 Some(t!("settings-highlight-active-bracket-pair-desc"))
             }
+            Setting::RainbowBrackets => Some(t!("settings-rainbow-brackets-desc")),
             Setting::EditorRulers => Some(t!("settings-editor-rulers-desc")),
             Setting::StatusBar => Some(t!("settings-status-bar-desc")),
             Setting::FullTabNames => Some(t!("settings-full-tab-names-desc")),

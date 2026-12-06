@@ -30,6 +30,7 @@ impl App {
             Setting::UnsavedChanges => self.marks_unsaved_changes(),
             Setting::RenderLineEndings => self.config.render_line_endings == Some(true),
             Setting::HighlightActiveBracketPair => self.highlight_active_bracket_pair(),
+            Setting::RainbowBrackets => self.config.rainbow_brackets == Some(true),
             Setting::CursorBlinking => self.config.cursor_blinking != Some(false),
             Setting::EditorLigatures => self.config.editor_font_ligatures == Some(true),
             Setting::ItalicComments => self.italic_comments(),
@@ -156,6 +157,7 @@ impl App {
             Setting::HighlightActiveBracketPair => {
                 self.config.highlight_active_bracket_pair = Some(on)
             }
+            Setting::RainbowBrackets => self.config.rainbow_brackets = Some(on),
             Setting::CursorBlinking => self.config.cursor_blinking = Some(on),
             Setting::EditorLigatures => self.config.editor_font_ligatures = Some(on),
             Setting::ItalicComments => self.config.editor_italic_comments = Some(on),

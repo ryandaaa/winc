@@ -4,6 +4,7 @@
 
 mod gutter;
 mod line;
+mod rainbow;
 
 pub(in crate::view) use gutter::{blame_ages, draw_blame_cell};
 
@@ -68,7 +69,8 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
     // 括号对解析只在需要绘制引导线时构建，每帧与高亮状态的推算一样最多分析
     // `HIGHLIGHT_BUDGET` 行；大文件不解析，也不绘制引导线。
     let vertical_guides = app.config.bracket_pair_guides.unwrap_or_default();
-    if vertical_guides == BracketGuides::Off || doc.is_large() {
+    let rainbow = app.config.rainbow_brackets == Some(true);
+    if (vertical_guides == BracketGuides::Off && !rainbow) || doc.is_large() {
         doc.clear_brackets();
     } else {
         app.caches.highlight_pending |= doc.update_brackets(tab_width, HIGHLIGHT_BUDGET);

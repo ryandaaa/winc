@@ -87,6 +87,7 @@ impl Setting {
             | Setting::UnsavedChanges
             | Setting::RenderLineEndings
             | Setting::HighlightActiveBracketPair
+            | Setting::RainbowBrackets
             | Setting::CursorBlinking
             | Setting::EditorLigatures
             | Setting::ItalicComments

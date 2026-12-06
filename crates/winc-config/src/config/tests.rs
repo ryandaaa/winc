@@ -561,6 +561,7 @@ fn round_trips_through_json() {
         bracket_pair_guides: Some(BracketGuides::Active),
         bracket_pair_guides_horizontal: Some(BracketGuides::All),
         highlight_active_bracket_pair: Some(false),
+        rainbow_brackets: Some(true),
         diff_inline: Some(true),
         diff_collapse_unchanged: Some(false),
         line_numbers: Some(false),
