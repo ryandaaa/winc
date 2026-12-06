@@ -4,6 +4,7 @@
 //! `view/` 读取这些状态绘制一帧。事件从 `winit` 的事件循环进入，经 `keyboard`、`mouse` 转成
 //! [`Action`](crate::keymap::Action)，或直接修改状态。
 
+pub(crate) mod agent;
 pub(crate) mod animation;
 pub(crate) mod diff;
 pub(crate) mod editor;
@@ -153,6 +154,8 @@ type OrderedTask = Box<dyn FnOnce() + Send>;
 pub enum UserEvent {
     /// 语言服务器有事件等待本窗口处理。
     Lsp(u64),
+    /// The coding agent sent something.
+    Agent,
     /// 后台完成服务器查找、项目估算或进程采样。
     LspTask(Box<lsp::Background>),
 
@@ -505,6 +508,8 @@ pub enum Focus {
     CommitList,
     /// 文件视图底部大纲的符号列表。
     Outline,
+    /// The message input of the agent panel.
+    Agent,
     /// 日志标签列表标题栏的筛选输入框。
     LogFilter,
     /// 日志标签左侧标题栏的分支、标签搜索输入框。
@@ -801,6 +806,8 @@ pub struct App {
     pub(crate) lsp: lsp::Manager,
     /// Completion without a language server: Java and snippets.
     pub(crate) local: local_complete::LocalComplete,
+    /// The coding agent panel (Agent Client Protocol).
+    pub(crate) agent: agent::AgentPanel,
     /// 终端面板（终端模块）。
     pub(crate) terminal: terminal::TerminalPanel,
     /// 当前目录的运行配置。

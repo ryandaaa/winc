@@ -25,6 +25,7 @@ use crate::keymap::{self, Action};
 use crate::layout::{SearchParts, drawn_scroll, drawn_scroll_line, scrollbar_thumb};
 use crate::theme::*;
 
+mod agent;
 mod alert;
 mod controls;
 mod dialog;

@@ -530,3 +530,26 @@ workspace-recent-clear-detail = 仅移除最近打开的记录，磁盘上的文
 workspace-recent-more = 更多…
 workspace-recent-remote = { $name }（{ $host }）
 workspace-crumb-unsaved = [未保存]
+
+## 智能体面板
+agent-tab = 智能体
+agent-empty-title = 与编程智能体协作
+agent-empty-detail = 智能体通过 Agent Client Protocol 在本机运行。请先在终端中登录。
+agent-start-failed = 无法启动 { $command }：{ $error }
+agent-save-failed = 无法保存文件
+agent-review-before = 修改前
+agent-review-after = 智能体
+agent-review-title = { $name }（智能体的修改）
+agent-placeholder = 给智能体发消息，用 @路径 附加文件
+agent-starting = 正在启动 { $name }…
+agent-thinking = 正在思考
+agent-follow = 跟随
+agent-new = 新对话
+agent-review = 查看
+agent-accept = 接受
+agent-reject = 拒绝
+agent-accept-all = 全部接受
+agent-changes = 改动了 { $count } 个文件
+agent-plan = 计划
+agent-awaiting-review = 等待查看
+agent-stopped = 智能体已停止

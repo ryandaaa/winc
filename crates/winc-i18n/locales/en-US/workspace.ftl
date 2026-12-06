@@ -633,3 +633,29 @@ workspace-recent-clear-detail = Only recent records will be removed. Files and f
 workspace-recent-more = More…
 workspace-recent-remote = { $name } ({ $host })
 workspace-crumb-unsaved = [unsaved]
+
+## Agent panel
+agent-tab = Agent
+agent-empty-title = Work with a coding agent
+agent-empty-detail = The agent runs on your machine through the Agent Client Protocol. Sign in to it in a terminal first.
+agent-start-failed = Could not start { $command }: { $error }
+agent-save-failed = The file could not be saved
+agent-review-before = Before
+agent-review-after = Agent
+agent-review-title = { $name } (agent changes)
+agent-placeholder = Message the agent, @path to attach a file
+agent-starting = Starting { $name }…
+agent-thinking = Thinking
+agent-follow = Follow
+agent-new = New thread
+agent-review = Review
+agent-accept = Accept
+agent-reject = Reject
+agent-accept-all = Accept all
+agent-changes = { $count ->
+    [one] 1 file changed
+   *[other] { $count } files changed
+}
+agent-plan = Plan
+agent-awaiting-review = awaiting review
+agent-stopped = The agent stopped

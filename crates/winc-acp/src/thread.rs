@@ -1,0 +1,427 @@
+//! The conversation an agent reports through `session/update`, kept as a list of entries.
+
+use std::path::PathBuf;
+
+use winc_config::Json;
+
+/// What a tool call does, for its icon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolKind {
+    /// Reads files or data.
+    Read,
+    /// Changes files.
+    Edit,
+    /// Deletes files.
+    Delete,
+    /// Moves or renames files.
+    Move,
+    /// Searches.
+    Search,
+    /// Runs a command.
+    Execute,
+    /// Thinks or plans.
+    Think,
+    /// Fetches from the network.
+    Fetch,
+    /// Switches the session mode.
+    SwitchMode,
+    /// Anything else.
+    Other,
+}
+
+impl ToolKind {
+    fn parse(s: &str) -> Self {
+        match s {
+            "read" => Self::Read,
+            "edit" => Self::Edit,
+            "delete" => Self::Delete,
+            "move" => Self::Move,
+            "search" => Self::Search,
+            "execute" => Self::Execute,
+            "think" => Self::Think,
+            "fetch" => Self::Fetch,
+            "switch_mode" => Self::SwitchMode,
+            _ => Self::Other,
+        }
+    }
+}
+
+/// How far a tool call or plan entry has got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    /// Not started, or waiting for approval.
+    Pending,
+    /// Running.
+    InProgress,
+    /// Done.
+    Completed,
+    /// Failed.
+    Failed,
+    /// Cancelled by the user.
+    Cancelled,
+}
+
+impl Status {
+    fn parse(s: &str) -> Self {
+        match s {
+            "in_progress" => Self::InProgress,
+            "completed" => Self::Completed,
+            "failed" => Self::Failed,
+            "cancelled" => Self::Cancelled,
+            _ => Self::Pending,
+        }
+    }
+
+    /// Whether the call or entry has finished, one way or another.
+    pub fn finished(self) -> bool {
+        matches!(self, Self::Completed | Self::Failed | Self::Cancelled)
+    }
+}
+
+/// A file change proposed or made by a tool call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Diff {
+    /// The file (absolute).
+    pub path: PathBuf,
+    /// Its text before; `None` for a new file.
+    pub old: Option<String>,
+    /// Its text after.
+    pub new: String,
+}
+
+impl Diff {
+    /// Lines added and removed, counted by a simple line comparison.
+    pub fn counts(&self) -> (usize, usize) {
+        let old: Vec<&str> = self.old.as_deref().unwrap_or("").lines().collect();
+        let new: Vec<&str> = self.new.lines().collect();
+        let common = lcs(&old, &new);
+        (new.len() - common, old.len() - common)
+    }
+}
+
+/// Length of the longest common subsequence of two line lists (bounded work for big files).
+fn lcs(a: &[&str], b: &[&str]) -> usize {
+    // Trim the common head and tail first: most edits are local.
+    let head = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+    let (a, b) = (&a[head..], &b[head..]);
+    let tail = a
+        .iter()
+        .rev()
+        .zip(b.iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count();
+    let (a, b) = (&a[..a.len() - tail], &b[..b.len() - tail]);
+    if a.len() * b.len() > 4_000_000 {
+        return head + tail;
+    }
+    let mut row = vec![0usize; b.len() + 1];
+    for x in a {
+        let mut prev = 0;
+        for (j, y) in b.iter().enumerate() {
+            let keep = row[j + 1];
+            row[j + 1] = if x == y {
+                prev + 1
+            } else {
+                row[j + 1].max(row[j])
+            };
+            prev = keep;
+        }
+    }
+    head + tail + row[b.len()]
+}
+
+/// A place in a file a tool call works on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Location {
+    /// The file (absolute).
+    pub path: PathBuf,
+    /// The line, from 1.
+    pub line: Option<u32>,
+}
+
+/// One tool call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolCall {
+    /// The agent's id for it.
+    pub id: String,
+    /// What it does, for people.
+    pub title: String,
+    /// Its kind.
+    pub kind: ToolKind,
+    /// How far it has got.
+    pub status: Status,
+    /// File changes it carries.
+    pub diffs: Vec<Diff>,
+    /// Text content it carries (output, results).
+    pub text: String,
+    /// Where it works.
+    pub locations: Vec<Location>,
+}
+
+/// One entry of a plan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlanEntry {
+    /// What the step is.
+    pub content: String,
+    /// How far it has got.
+    pub status: Status,
+}
+
+/// One entry of the conversation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Entry {
+    /// A message from the user.
+    User(String),
+    /// Text from the agent (Markdown).
+    Agent(String),
+    /// The agent's visible reasoning.
+    Thought(String),
+    /// A tool call.
+    Tool(ToolCall),
+    /// The agent's plan.
+    Plan(Vec<PlanEntry>),
+}
+
+/// A session mode the agent offers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mode {
+    /// Its id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+}
+
+/// What an update changed, for the client to react to.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Applied {
+    /// Locations the agent just started working on, for "follow the agent".
+    pub locations: Vec<Location>,
+}
+
+/// The conversation of one session.
+#[derive(Debug, Clone, Default)]
+pub struct Thread {
+    /// Entries, oldest first.
+    pub entries: Vec<Entry>,
+    /// Modes the agent offers.
+    pub modes: Vec<Mode>,
+    /// The current mode's id.
+    pub mode: Option<String>,
+    /// Slash commands the agent offers (names without the slash).
+    pub commands: Vec<String>,
+}
+
+impl Thread {
+    /// Adds a message the user sent.
+    pub fn push_user(&mut self, text: &str) {
+        self.entries.push(Entry::User(text.to_owned()));
+    }
+
+    /// The tool call with `id`.
+    pub fn tool(&self, id: &str) -> Option<&ToolCall> {
+        self.entries.iter().rev().find_map(|e| match e {
+            Entry::Tool(t) if t.id == id => Some(t),
+            _ => None,
+        })
+    }
+
+    fn tool_mut(&mut self, id: &str) -> Option<&mut ToolCall> {
+        self.entries.iter_mut().rev().find_map(|e| match e {
+            Entry::Tool(t) if t.id == id => Some(t),
+            _ => None,
+        })
+    }
+
+    /// Marks every unfinished tool call cancelled (after the user stops the turn).
+    pub fn cancel_running(&mut self) {
+        for entry in &mut self.entries {
+            if let Entry::Tool(t) = entry
+                && !t.status.finished()
+            {
+                t.status = Status::Cancelled;
+            }
+        }
+    }
+
+    /// Applies one `session/update` payload (`params.update`).
+    pub fn apply(&mut self, update: &Json) -> Applied {
+        let mut applied = Applied::default();
+        let kind = update
+            .get("sessionUpdate")
+            .and_then(Json::as_str)
+            .unwrap_or("");
+        match kind {
+            "user_message_chunk" | "agent_message_chunk" | "agent_thought_chunk" => {
+                let text = update.get("content").map(block_text).unwrap_or_default();
+                self.append(kind, &text);
+            }
+            "tool_call" => {
+                let id = str_field(update, "toolCallId");
+                let mut call = ToolCall {
+                    id: id.clone(),
+                    title: str_field(update, "title"),
+                    kind: ToolKind::parse(&str_field(update, "kind")),
+                    status: Status::parse(&str_field(update, "status")),
+                    diffs: Vec::new(),
+                    text: String::new(),
+                    locations: Vec::new(),
+                };
+                fill_tool(&mut call, update);
+                applied.locations = call.locations.clone();
+                match self.tool_mut(&id) {
+                    Some(existing) => *existing = call,
+                    None => self.entries.push(Entry::Tool(call)),
+                }
+            }
+            "tool_call_update" => {
+                let id = str_field(update, "toolCallId");
+                if self.tool(&id).is_none() {
+                    self.entries.push(Entry::Tool(ToolCall {
+                        id: id.clone(),
+                        title: String::new(),
+                        kind: ToolKind::Other,
+                        status: Status::Pending,
+                        diffs: Vec::new(),
+                        text: String::new(),
+                        locations: Vec::new(),
+                    }));
+                }
+                if let Some(call) = self.tool_mut(&id) {
+                    if let Some(title) = update.get("title").and_then(Json::as_str) {
+                        call.title = title.to_owned();
+                    }
+                    if let Some(kind) = update.get("kind").and_then(Json::as_str) {
+                        call.kind = ToolKind::parse(kind);
+                    }
+                    if let Some(status) = update.get("status").and_then(Json::as_str) {
+                        call.status = Status::parse(status);
+                    }
+                    let before = call.locations.clone();
+                    fill_tool(call, update);
+                    if call.locations != before {
+                        applied.locations = call.locations.clone();
+                    }
+                }
+            }
+            "plan" => {
+                let entries = update
+                    .get("entries")
+                    .and_then(Json::as_array)
+                    .unwrap_or(&[])
+                    .iter()
+                    .map(|e| PlanEntry {
+                        content: str_field(e, "content"),
+                        status: Status::parse(&str_field(e, "status")),
+                    })
+                    .collect();
+                match self
+                    .entries
+                    .iter_mut()
+                    .find(|e| matches!(e, Entry::Plan(_)))
+                {
+                    Some(plan) => *plan = Entry::Plan(entries),
+                    None => self.entries.push(Entry::Plan(entries)),
+                }
+            }
+            "current_mode_update" => {
+                self.mode = update
+                    .get("currentModeId")
+                    .and_then(Json::as_str)
+                    .map(str::to_owned);
+            }
+            "available_commands_update" => {
+                self.commands = update
+                    .get("availableCommands")
+                    .and_then(Json::as_array)
+                    .unwrap_or(&[])
+                    .iter()
+                    .map(|c| str_field(c, "name"))
+                    .filter(|n| !n.is_empty())
+                    .collect();
+            }
+            _ => {}
+        }
+        applied
+    }
+
+    /// Appends a message chunk, joining it to the previous entry of the same kind.
+    fn append(&mut self, kind: &str, text: &str) {
+        let last = self.entries.last_mut();
+        match (kind, last) {
+            ("agent_message_chunk", Some(Entry::Agent(s)))
+            | ("agent_thought_chunk", Some(Entry::Thought(s)))
+            | ("user_message_chunk", Some(Entry::User(s))) => s.push_str(text),
+            ("agent_message_chunk", _) => self.entries.push(Entry::Agent(text.to_owned())),
+            ("agent_thought_chunk", _) => self.entries.push(Entry::Thought(text.to_owned())),
+            _ => self.entries.push(Entry::User(text.to_owned())),
+        }
+    }
+}
+
+/// Reads `content` and `locations` of a tool call or update into `call`; each replaces the
+/// previous value when present.
+fn fill_tool(call: &mut ToolCall, update: &Json) {
+    if let Some(content) = update.get("content").and_then(Json::as_array) {
+        call.diffs.clear();
+        call.text.clear();
+        for item in content {
+            match item.get("type").and_then(Json::as_str) {
+                Some("diff") => call.diffs.push(Diff {
+                    path: PathBuf::from(str_field(item, "path")),
+                    old: item
+                        .get("oldText")
+                        .and_then(Json::as_str)
+                        .map(str::to_owned),
+                    new: str_field(item, "newText"),
+                }),
+                Some("content") => {
+                    if let Some(block) = item.get("content") {
+                        if !call.text.is_empty() {
+                            call.text.push('\n');
+                        }
+                        call.text.push_str(&block_text(block));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    if let Some(locations) = update.get("locations").and_then(Json::as_array) {
+        call.locations = locations
+            .iter()
+            .map(|l| Location {
+                path: PathBuf::from(str_field(l, "path")),
+                line: l.get("line").and_then(Json::as_number).map(|n| n as u32),
+            })
+            .filter(|l| !l.path.as_os_str().is_empty())
+            .collect();
+    }
+}
+
+/// The text of a content block: text as is, links and resources by name or URI.
+pub(crate) fn block_text(block: &Json) -> String {
+    match block.get("type").and_then(Json::as_str) {
+        Some("text") => str_field(block, "text"),
+        Some("resource_link") => {
+            let name = str_field(block, "name");
+            if name.is_empty() {
+                str_field(block, "uri")
+            } else {
+                name
+            }
+        }
+        Some("resource") => block
+            .get("resource")
+            .map(|r| str_field(r, "text"))
+            .unwrap_or_default(),
+        _ => String::new(),
+    }
+}
+
+/// A string field, or empty.
+pub(crate) fn str_field(json: &Json, key: &str) -> String {
+    json.get(key)
+        .and_then(Json::as_str)
+        .unwrap_or("")
+        .to_owned()
+}

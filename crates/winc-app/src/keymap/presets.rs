@@ -516,6 +516,7 @@ pub(super) const IDEA: &[PresetRow] = &[
     ),
     row(ShowFiles, Global, &["cmd+1"], &["alt+1"]),
     row(ShowOutline, Global, &["cmd+7"], &["alt+7"]),
+    row(ToggleAgent, Global, &["alt+cmd+i"], &["ctrl+alt+i"]),
     row(GitShowChanges, Global, &["cmd+0"], &["alt+0"]),
     row(ShowCommit, Global, &["cmd+k"], &["ctrl+k"]),
     row(GitShowLog, Global, &["cmd+9"], &["alt+9"]),

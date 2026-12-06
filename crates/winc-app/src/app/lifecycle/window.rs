@@ -442,6 +442,7 @@ impl App {
         self.place_git_panel();
         self.place_terminal();
         self.place_docked_outline();
+        self.place_agent();
         self.place_window_controls();
         self.place_panes();
         // 编辑区宽度已定：合并提交的审阅按它决定显示三栏还是两栏差异，之后的排布按结果进行。

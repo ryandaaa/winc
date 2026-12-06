@@ -428,3 +428,4 @@ cmd-group-tree = 文件树
 cmd-group-view = 视图
 
 cmd-clear-recent = 清空最近列表
+cmd-toggle-agent = 显示或隐藏智能体面板

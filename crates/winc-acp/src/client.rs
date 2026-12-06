@@ -1,0 +1,581 @@
+//! The client side of one agent connection: the handshake, one session, prompts, and the
+//! requests the agent makes of the editor.
+
+use std::collections::HashMap;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use winc_config::Json;
+
+use crate::thread::{Applied, Mode, Thread, str_field};
+use crate::transport::{Incoming, Launch, Transport};
+
+/// The protocol version this client speaks.
+pub const PROTOCOL_VERSION: f64 = 1.0;
+
+/// JSON-RPC "method not found".
+const METHOD_NOT_FOUND: f64 = -32601.0;
+
+/// What a request this client sent was for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pending {
+    Initialize,
+    Authenticate,
+    NewSession,
+    Prompt,
+    SetMode,
+}
+
+/// Where the connection stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum State {
+    /// Starting up: handshake or session creation in progress.
+    Starting,
+    /// Waiting for the user.
+    Ready,
+    /// Working on a prompt.
+    Busy,
+    /// Failed to start or lost the connection; the text explains why.
+    Failed(String),
+}
+
+/// One choice offered by a permission request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PermissionOption {
+    /// Its id, sent back when chosen.
+    pub id: String,
+    /// Its label.
+    pub name: String,
+    /// `allow_once`, `allow_always`, `reject_once` or `reject_always`.
+    pub kind: String,
+}
+
+impl PermissionOption {
+    /// Whether choosing it allows the action.
+    pub fn allows(&self) -> bool {
+        self.kind.starts_with("allow")
+    }
+}
+
+/// The agent asks before doing something.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PermissionRequest {
+    /// The request id, to answer with.
+    pub id: Json,
+    /// The tool call it is about.
+    pub tool_call: String,
+    /// What it is about, for people.
+    pub title: String,
+    /// The choices.
+    pub options: Vec<PermissionOption>,
+}
+
+/// Something the client needs to react to.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+    /// The session is ready for prompts.
+    Ready,
+    /// The conversation changed.
+    Updated(Applied),
+    /// The agent finished a turn, with its stop reason.
+    TurnEnded(String),
+    /// The agent asks for permission.
+    Permission(PermissionRequest),
+    /// The agent wants a text file (including unsaved changes); answer with
+    /// [`Agent::reply_text`].
+    ReadFile {
+        /// The request id.
+        id: Json,
+        /// The file (absolute).
+        path: PathBuf,
+        /// The first line wanted, from 1.
+        line: Option<usize>,
+        /// How many lines.
+        limit: Option<usize>,
+    },
+    /// The agent wants to write a text file; answer with [`Agent::reply_ok`].
+    WriteFile {
+        /// The request id.
+        id: Json,
+        /// The file (absolute).
+        path: PathBuf,
+        /// The new text.
+        content: String,
+    },
+    /// The connection failed.
+    Failed(String),
+}
+
+/// A connection to one agent with one session.
+pub struct Agent {
+    transport: Transport,
+    cwd: PathBuf,
+    next_id: u64,
+    pending: HashMap<u64, Pending>,
+    session: Option<String>,
+    auth_methods: Vec<String>,
+    tried_auth: bool,
+    /// Whether the agent accepts embedded file contents in prompts.
+    embedded_context: bool,
+    /// The agent's name as it reports it.
+    pub name: Option<String>,
+    /// The conversation.
+    pub thread: Thread,
+    /// Where the connection stands.
+    pub state: State,
+}
+
+impl Agent {
+    /// Starts the agent and begins the handshake. `wake` is called from a background thread
+    /// whenever [`Agent::poll`] has something new.
+    ///
+    /// # Errors
+    ///
+    /// The program cannot be started.
+    pub fn start(launch: &Launch, wake: impl Fn() + Send + 'static) -> io::Result<Self> {
+        let transport = Transport::spawn(launch, wake)?;
+        let mut agent = Self {
+            transport,
+            cwd: launch.cwd.clone(),
+            next_id: 0,
+            pending: HashMap::new(),
+            session: None,
+            auth_methods: Vec::new(),
+            tried_auth: false,
+            embedded_context: false,
+            name: None,
+            thread: Thread::default(),
+            state: State::Starting,
+        };
+        let params = Json::object([
+            ("protocolVersion", Json::Number(PROTOCOL_VERSION)),
+            (
+                "clientCapabilities",
+                Json::object([
+                    (
+                        "fs",
+                        Json::object([
+                            ("readTextFile", Json::Bool(true)),
+                            ("writeTextFile", Json::Bool(true)),
+                        ]),
+                    ),
+                    ("terminal", Json::Bool(false)),
+                ]),
+            ),
+            (
+                "clientInfo",
+                Json::object([
+                    ("name", Json::String("winc".into())),
+                    ("title", Json::String("Winc".into())),
+                    ("version", Json::String(env!("CARGO_PKG_VERSION").into())),
+                ]),
+            ),
+        ]);
+        agent.request("initialize", params, Pending::Initialize);
+        Ok(agent)
+    }
+
+    /// Whether a prompt is in progress.
+    pub fn busy(&self) -> bool {
+        self.state == State::Busy
+    }
+
+    /// Sends a prompt: `text`, plus links to `files` (absolute paths) the user attached.
+    pub fn prompt(&mut self, text: &str, files: &[PathBuf]) {
+        let Some(session) = self.session.clone() else {
+            return;
+        };
+        let mut blocks = vec![Json::object([
+            ("type", Json::String("text".into())),
+            ("text", Json::String(text.into())),
+        ])];
+        for path in files {
+            let name = path
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            blocks.push(Json::object([
+                ("type", Json::String("resource_link".into())),
+                ("uri", Json::String(file_uri(path))),
+                ("name", Json::String(name)),
+            ]));
+        }
+        let _ = self.embedded_context;
+        self.thread.push_user(text);
+        let params = Json::object([
+            ("sessionId", Json::String(session)),
+            ("prompt", Json::Array(blocks)),
+        ]);
+        self.request("session/prompt", params, Pending::Prompt);
+        self.state = State::Busy;
+    }
+
+    /// Stops the current turn. The agent still ends the turn, with stop reason `cancelled`.
+    pub fn cancel(&mut self) {
+        let Some(session) = self.session.clone() else {
+            return;
+        };
+        self.notify(
+            "session/cancel",
+            Json::object([("sessionId", Json::String(session))]),
+        );
+        self.thread.cancel_running();
+    }
+
+    /// Switches the session to the mode `id`.
+    pub fn set_mode(&mut self, id: &str) {
+        let Some(session) = self.session.clone() else {
+            return;
+        };
+        let params = Json::object([
+            ("sessionId", Json::String(session)),
+            ("modeId", Json::String(id.into())),
+        ]);
+        self.request("session/set_mode", params, Pending::SetMode);
+        self.thread.mode = Some(id.to_owned());
+    }
+
+    /// Answers a permission request with the chosen option, or `None` for cancelled.
+    pub fn answer_permission(&mut self, id: Json, option: Option<&str>) {
+        let outcome = match option {
+            Some(option) => Json::object([
+                ("outcome", Json::String("selected".into())),
+                ("optionId", Json::String(option.into())),
+            ]),
+            None => Json::object([("outcome", Json::String("cancelled".into()))]),
+        };
+        self.reply(id, Json::object([("outcome", outcome)]));
+    }
+
+    /// Answers a [`Event::ReadFile`] with the file's text, or an error message.
+    pub fn reply_text(&mut self, id: Json, text: Result<String, String>) {
+        match text {
+            Ok(content) => self.reply(id, Json::object([("content", Json::String(content))])),
+            Err(message) => self.reply_error(id, -32603.0, &message),
+        }
+    }
+
+    /// Answers a [`Event::WriteFile`]: done, or an error message.
+    pub fn reply_ok(&mut self, id: Json, result: Result<(), String>) {
+        match result {
+            Ok(()) => self.reply(id, Json::object::<&str>([])),
+            Err(message) => self.reply_error(id, -32603.0, &message),
+        }
+    }
+
+    /// The modes the agent offers.
+    pub fn modes(&self) -> &[Mode] {
+        &self.thread.modes
+    }
+
+    /// Handles everything the agent sent since the last call.
+    pub fn poll(&mut self) -> Vec<Event> {
+        let mut events = Vec::new();
+        while let Ok(incoming) = self.transport.incoming.try_recv() {
+            match incoming {
+                Incoming::Message(message) => self.handle(&message, &mut events),
+                Incoming::Closed => {
+                    if !matches!(self.state, State::Failed(_)) {
+                        let mut why = "the agent exited".to_owned();
+                        let tail = self.transport.stderr_tail();
+                        if !tail.is_empty() {
+                            why = format!("{why}:\n{tail}");
+                        }
+                        self.state = State::Failed(why.clone());
+                        events.push(Event::Failed(why));
+                    }
+                }
+            }
+        }
+        events
+    }
+
+    /// Ends the agent process.
+    pub fn stop(&mut self) {
+        self.transport.kill();
+    }
+
+    fn handle(&mut self, message: &Json, events: &mut Vec<Event>) {
+        let method = message.get("method").and_then(Json::as_str);
+        let id = message.get("id").cloned();
+        let params = message.get("params");
+        match (method, id) {
+            (Some(method), Some(id)) => self.agent_request(method, id, params, events),
+            (Some("session/update"), None) => {
+                if let Some(update) = params.and_then(|p| p.get("update")) {
+                    let applied = self.thread.apply(update);
+                    events.push(Event::Updated(applied));
+                }
+            }
+            (Some(_), None) => {}
+            (None, Some(id)) => self.response(&id, message, events),
+            (None, None) => {}
+        }
+    }
+
+    fn agent_request(
+        &mut self,
+        method: &str,
+        id: Json,
+        params: Option<&Json>,
+        events: &mut Vec<Event>,
+    ) {
+        let empty = Json::object::<&str>([]);
+        let params = params.unwrap_or(&empty);
+        match method {
+            "session/request_permission" => {
+                let call = params.get("toolCall");
+                let tool_call = call.map(|c| str_field(c, "toolCallId")).unwrap_or_default();
+                let mut title = call.map(|c| str_field(c, "title")).unwrap_or_default();
+                if title.is_empty() {
+                    title = self
+                        .thread
+                        .tool(&tool_call)
+                        .map(|t| t.title.clone())
+                        .unwrap_or_default();
+                }
+                // The request may carry the tool call's latest fields (a diff, say).
+                if let Some(call) = call
+                    && !tool_call.is_empty()
+                {
+                    let mut update = call.clone();
+                    if let Json::Object(map) = &mut update {
+                        map.insert(
+                            "sessionUpdate".into(),
+                            Json::String(
+                                if self.thread.tool(&tool_call).is_some() {
+                                    "tool_call_update"
+                                } else {
+                                    "tool_call"
+                                }
+                                .into(),
+                            ),
+                        );
+                    }
+                    let applied = self.thread.apply(&update);
+                    events.push(Event::Updated(applied));
+                }
+                let options = params
+                    .get("options")
+                    .and_then(Json::as_array)
+                    .unwrap_or(&[])
+                    .iter()
+                    .map(|o| PermissionOption {
+                        id: str_field(o, "optionId"),
+                        name: str_field(o, "name"),
+                        kind: str_field(o, "kind"),
+                    })
+                    .collect();
+                events.push(Event::Permission(PermissionRequest {
+                    id,
+                    tool_call,
+                    title,
+                    options,
+                }));
+            }
+            "fs/read_text_file" => events.push(Event::ReadFile {
+                id,
+                path: PathBuf::from(str_field(params, "path")),
+                line: params
+                    .get("line")
+                    .and_then(Json::as_number)
+                    .map(|n| n as usize),
+                limit: params
+                    .get("limit")
+                    .and_then(Json::as_number)
+                    .map(|n| n as usize),
+            }),
+            "fs/write_text_file" => events.push(Event::WriteFile {
+                id,
+                path: PathBuf::from(str_field(params, "path")),
+                content: str_field(params, "content"),
+            }),
+            _ => self.reply_error(id, METHOD_NOT_FOUND, "method not supported by Winc"),
+        }
+    }
+
+    fn response(&mut self, id: &Json, message: &Json, events: &mut Vec<Event>) {
+        let Some(kind) = id
+            .as_number()
+            .and_then(|n| self.pending.remove(&(n as u64)))
+        else {
+            return;
+        };
+        let error = message.get("error").map(|e| {
+            let text = str_field(e, "message");
+            if text.is_empty() { e.compact() } else { text }
+        });
+        let empty = Json::object::<&str>([]);
+        let result = message.get("result").unwrap_or(&empty);
+        match (kind, error) {
+            (Pending::Initialize, None) => {
+                let version = result.get("protocolVersion").and_then(Json::as_number);
+                if version.is_some_and(|v| v != PROTOCOL_VERSION) {
+                    self.fail(
+                        format!("unsupported protocol version {}", version.unwrap_or(0.0)),
+                        events,
+                    );
+                    return;
+                }
+                self.name = result.get("agentInfo").map(|i| {
+                    let title = str_field(i, "title");
+                    if title.is_empty() {
+                        str_field(i, "name")
+                    } else {
+                        title
+                    }
+                });
+                self.embedded_context = result
+                    .get("agentCapabilities")
+                    .and_then(|c| c.get("promptCapabilities"))
+                    .and_then(|c| c.get("embeddedContext"))
+                    .and_then(Json::as_bool)
+                    .unwrap_or(false);
+                self.auth_methods = result
+                    .get("authMethods")
+                    .and_then(Json::as_array)
+                    .unwrap_or(&[])
+                    .iter()
+                    .map(|m| str_field(m, "id"))
+                    .filter(|m| !m.is_empty())
+                    .collect();
+                self.new_session();
+            }
+            (Pending::NewSession, None) => {
+                self.session = result
+                    .get("sessionId")
+                    .and_then(Json::as_str)
+                    .map(str::to_owned);
+                if let Some(modes) = result.get("modes") {
+                    self.thread.mode = modes
+                        .get("currentModeId")
+                        .and_then(Json::as_str)
+                        .map(str::to_owned);
+                    self.thread.modes = modes
+                        .get("availableModes")
+                        .and_then(Json::as_array)
+                        .unwrap_or(&[])
+                        .iter()
+                        .map(|m| Mode {
+                            id: str_field(m, "id"),
+                            name: str_field(m, "name"),
+                        })
+                        .collect();
+                }
+                if self.session.is_some() {
+                    self.state = State::Ready;
+                    events.push(Event::Ready);
+                } else {
+                    self.fail("the agent did not create a session".into(), events);
+                }
+            }
+            (Pending::NewSession, Some(error)) => {
+                // Not signed in: authenticate with the first method once, then try again.
+                if !self.tried_auth && !self.auth_methods.is_empty() {
+                    self.tried_auth = true;
+                    let method = self.auth_methods[0].clone();
+                    self.request(
+                        "authenticate",
+                        Json::object([("methodId", Json::String(method))]),
+                        Pending::Authenticate,
+                    );
+                } else {
+                    self.fail(error, events);
+                }
+            }
+            (Pending::Authenticate, None) => self.new_session(),
+            (Pending::Prompt, outcome) => {
+                self.state = State::Ready;
+                let reason = match outcome {
+                    Some(error) => {
+                        self.thread.cancel_running();
+                        self.thread
+                            .entries
+                            .push(crate::thread::Entry::Agent(format!("Error: {error}")));
+                        "error".to_owned()
+                    }
+                    None => str_field(result, "stopReason"),
+                };
+                events.push(Event::TurnEnded(reason));
+            }
+            (Pending::SetMode, _) => {}
+            (_, Some(error)) => self.fail(error, events),
+        }
+    }
+
+    fn new_session(&mut self) {
+        let params = Json::object([
+            ("cwd", Json::String(self.cwd.to_string_lossy().into_owned())),
+            ("mcpServers", Json::Array(Vec::new())),
+        ]);
+        self.request("session/new", params, Pending::NewSession);
+    }
+
+    fn fail(&mut self, why: String, events: &mut Vec<Event>) {
+        self.state = State::Failed(why.clone());
+        events.push(Event::Failed(why));
+    }
+
+    fn request(&mut self, method: &str, params: Json, kind: Pending) {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.pending.insert(id, kind);
+        self.write(Json::object([
+            ("jsonrpc", Json::String("2.0".into())),
+            ("id", Json::Number(id as f64)),
+            ("method", Json::String(method.into())),
+            ("params", params),
+        ]));
+    }
+
+    fn notify(&mut self, method: &str, params: Json) {
+        self.write(Json::object([
+            ("jsonrpc", Json::String("2.0".into())),
+            ("method", Json::String(method.into())),
+            ("params", params),
+        ]));
+    }
+
+    fn reply(&mut self, id: Json, result: Json) {
+        self.write(Json::object([
+            ("jsonrpc", Json::String("2.0".into())),
+            ("id", id),
+            ("result", result),
+        ]));
+    }
+
+    fn reply_error(&mut self, id: Json, code: f64, message: &str) {
+        self.write(Json::object([
+            ("jsonrpc", Json::String("2.0".into())),
+            ("id", id),
+            (
+                "error",
+                Json::object([
+                    ("code", Json::Number(code)),
+                    ("message", Json::String(message.into())),
+                ]),
+            ),
+        ]));
+    }
+
+    fn write(&mut self, message: Json) {
+        if let Err(error) = self.transport.send(&message)
+            && !matches!(self.state, State::Failed(_))
+        {
+            self.state = State::Failed(format!("cannot write to the agent: {error}"));
+        }
+    }
+}
+
+/// A `file://` URI for an absolute path, with characters outside the unreserved set escaped.
+pub fn file_uri(path: &Path) -> String {
+    let mut out = String::from("file://");
+    for b in path.to_string_lossy().bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' => {
+                out.push(b as char);
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}

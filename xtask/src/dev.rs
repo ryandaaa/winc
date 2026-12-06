@@ -32,6 +32,7 @@ const LAYERS: &[(&str, &[&str])] = &[
     (
         "winc-app",
         &[
+            "winc-acp",
             "winc-backend",
             "winc-complete",
             "winc-config",
@@ -66,6 +67,8 @@ const LAYERS: &[(&str, &[&str])] = &[
     // Completion without a language server reads the user's snippet files and JSON with
     // `winc-config`.
     ("winc-complete", &["winc-config"]),
+    // The agent client builds its JSON-RPC messages with `winc-config`'s JSON value.
+    ("winc-acp", &["winc-config"]),
     // `winc-typeset` 用 `winc-core` 判断哪些文字需要整形，与编辑区相同。
     (
         "winc-typeset",

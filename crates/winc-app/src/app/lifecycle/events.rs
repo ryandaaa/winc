@@ -755,6 +755,7 @@ impl App {
             UserEvent::ShowHex(id) => self.show_hex_now(id),
             UserEvent::ImageReady => self.poll_images(),
             UserEvent::Terminal => self.poll_terminal(),
+            UserEvent::Agent => self.poll_agent(),
         }
     }
 

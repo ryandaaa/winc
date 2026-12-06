@@ -224,6 +224,7 @@ impl Action {
             FocusSidebar => "Focus Sidebar",
             ShowFiles => "Show Explorer",
             ShowOutline => "Show Outline",
+            ToggleAgent => "Toggle Agent Panel",
             IncreaseFontSize => "Increase Font Size",
             DecreaseFontSize => "Decrease Font Size",
             ResetFontSize => "Reset Font Size",

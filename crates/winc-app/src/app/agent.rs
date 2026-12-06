@@ -1,0 +1,436 @@
+//! The coding agent panel: a conversation with an agent that speaks the Agent Client Protocol
+//! (Antigravity, Gemini CLI, Claude Code, Codex, …), shown as a tab of the aux panels.
+//!
+//! The agent runs as a child process (see [`winc_acp`]). Its file writes go through the editor:
+//! open documents change in place and are saved, and every written file is kept for review, so
+//! the user can accept the change, reject it (the old text comes back) or compare both sides.
+//! With "follow" on, the editor opens the files the agent reads and edits as it works.
+
+use std::path::{Path, PathBuf};
+
+use cpui_render::Rect;
+use winc_acp::{Agent, Event, Launch, PermissionRequest, State};
+
+use super::*;
+use crate::field::TextField;
+
+mod files;
+mod input;
+
+/// An agent Winc knows how to start.
+pub(crate) struct Preset {
+    /// The name shown in the panel.
+    pub(crate) name: &'static str,
+    /// The program.
+    pub(crate) command: &'static str,
+    /// Its arguments.
+    pub(crate) args: &'static [&'static str],
+}
+
+/// The agents offered in the empty panel. A custom command can be given with `WINC_ACP_AGENT`.
+pub(crate) const PRESETS: &[Preset] = &[
+    Preset {
+        name: "Antigravity",
+        command: "agy",
+        args: &["acp"],
+    },
+    Preset {
+        name: "Gemini CLI",
+        command: "gemini",
+        args: &["--acp"],
+    },
+    Preset {
+        name: "Claude Code",
+        command: "npx",
+        args: &["-y", "@agentclientprotocol/claude-agent-acp"],
+    },
+    Preset {
+        name: "Codex",
+        command: "npx",
+        args: &["-y", "@agentclientprotocol/codex-acp"],
+    },
+];
+
+/// A file the agent wrote that the user has not accepted or rejected yet.
+pub(crate) struct Review {
+    /// The file.
+    pub(crate) path: PathBuf,
+    /// Its text before the agent's first write; `None` when the agent created it.
+    pub(crate) old: Option<String>,
+    /// Its text now.
+    pub(crate) new: String,
+}
+
+/// A clickable spot in the panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentHit {
+    /// An agent in the empty panel (index into the agent list).
+    Start(usize),
+    /// Send the message.
+    Send,
+    /// Stop the running turn.
+    Stop,
+    /// Switch to the next mode.
+    Mode,
+    /// Turn following on or off.
+    Follow,
+    /// Stop the agent and start over.
+    New,
+    /// An option of the permission card.
+    Permission(usize),
+    /// Open the first location of a tool call (entry index).
+    Tool(usize),
+    /// Compare the old and new text of a written file (review index).
+    Review(usize),
+    /// Keep the agent's change (review index).
+    Accept(usize),
+    /// Undo the agent's change (review index).
+    Reject(usize),
+    /// Keep every change.
+    AcceptAll,
+}
+
+/// The state of the agent panel.
+pub(crate) struct AgentPanel {
+    /// The tab exists.
+    pub(crate) open: bool,
+    /// The tab is the one shown in its dock.
+    pub(crate) in_panel: bool,
+    /// The tab sits in the right dock.
+    pub(crate) right: bool,
+    /// The message being written.
+    pub(crate) input: TextField,
+    /// The running agent.
+    pub(crate) agent: Option<Agent>,
+    /// The name of the running agent.
+    pub(crate) name: String,
+    /// Why the agent could not start or stopped.
+    pub(crate) error: Option<String>,
+    /// The question the agent is waiting on.
+    pub(crate) permission: Option<PermissionRequest>,
+    /// Written files waiting for review.
+    pub(crate) reviews: Vec<Review>,
+    /// Open the files the agent works on.
+    pub(crate) follow: bool,
+    /// How far the conversation is scrolled up from its end (logical pixels).
+    pub(crate) scroll: f32,
+    /// The height of the conversation at the last frame.
+    pub(crate) content: f32,
+    /// The panel body (window coordinates).
+    pub(crate) rect: Rect,
+    /// The conversation area at the last frame.
+    pub(crate) feed: Rect,
+    /// Clickable spots at the last frame.
+    pub(crate) hits: Vec<(Rect, AgentHit)>,
+    /// The caret of the message box at the last frame, for the input method.
+    pub(crate) caret: Option<Rect>,
+}
+
+impl Default for AgentPanel {
+    fn default() -> Self {
+        Self {
+            open: false,
+            in_panel: false,
+            right: true,
+            input: TextField::multiline(),
+            agent: None,
+            name: String::new(),
+            error: None,
+            permission: None,
+            reviews: Vec::new(),
+            follow: true,
+            scroll: 0.0,
+            content: 0.0,
+            rect: Rect::default(),
+            feed: Rect::default(),
+            hits: Vec::new(),
+            caret: None,
+        }
+    }
+}
+
+/// The agents offered: the presets, then `WINC_ACP_AGENT` when set.
+pub(crate) fn agent_choices() -> Vec<(String, Launch)> {
+    let mut list: Vec<(String, Launch)> = PRESETS
+        .iter()
+        .map(|p| {
+            let launch = Launch {
+                command: p.command.to_owned(),
+                args: p.args.iter().map(|a| (*a).to_owned()).collect(),
+                env: Vec::new(),
+                cwd: PathBuf::new(),
+            };
+            (p.name.to_owned(), launch)
+        })
+        .collect();
+    if let Ok(custom) = std::env::var("WINC_ACP_AGENT") {
+        let mut words = custom.split_whitespace().map(str::to_owned);
+        if let Some(command) = words.next() {
+            let name = Path::new(&command)
+                .file_name()
+                .map_or(command.clone(), |n| n.to_string_lossy().into_owned());
+            let launch = Launch {
+                command,
+                args: words.collect(),
+                env: Vec::new(),
+                cwd: PathBuf::new(),
+            };
+            list.insert(0, (name, launch));
+        }
+    }
+    list
+}
+
+impl App {
+    /// The agent tab is shown in its dock.
+    pub(crate) fn agent_tab_shown(&self) -> bool {
+        self.agent.open
+            && self.agent.in_panel
+            && self.terminal.dock_visible(self.aux_tab_dock(AuxTab::Agent))
+    }
+
+    /// The panel shows a spinner: the agent is starting or working.
+    pub(in crate::app) fn agent_animating(&self) -> bool {
+        self.agent_tab_shown()
+            && self.animations_on()
+            && (self.agent.agent.as_ref()).is_some_and(|a| a.busy() || a.state == State::Starting)
+    }
+
+    /// Shows the agent panel, or hides it when it has the focus.
+    pub(in crate::app) fn toggle_agent_panel(&mut self) {
+        if self.agent_tab_shown() && self.focus == Focus::Agent {
+            let dock = self.aux_tab_dock(AuxTab::Agent);
+            self.agent.in_panel = false;
+            if self.terminal.dock(dock).open && !self.has_aux_tabs_in(dock) {
+                self.set_dock_open(dock, false);
+            }
+            if self.editor.active.is_some() {
+                self.focus = Focus::Editor;
+            }
+            self.relayout();
+            self.request_redraw();
+        } else {
+            self.show_agent_tab();
+        }
+    }
+
+    /// Shows the agent tab in its dock and gives its input the focus.
+    pub(in crate::app) fn show_agent_tab(&mut self) {
+        self.agent.open = true;
+        let dock = self.aux_tab_dock(AuxTab::Agent);
+        self.hide_aux_tab(dock);
+        self.agent.in_panel = true;
+        self.reveal_aux_panel(dock);
+        self.focus = Focus::Agent;
+        self.relayout();
+        self.request_redraw();
+    }
+
+    /// Closes the agent tab and stops the agent.
+    pub(in crate::app) fn close_agent_tab(&mut self) {
+        if let Some(agent) = &mut self.agent.agent {
+            agent.stop();
+        }
+        self.agent.agent = None;
+        self.agent.permission = None;
+        self.agent.open = false;
+        self.agent.in_panel = false;
+        if self.focus == Focus::Agent && self.editor.active.is_some() {
+            self.focus = Focus::Editor;
+        }
+        let dock = self.aux_tab_dock(AuxTab::Agent);
+        self.after_aux_tab_closed(dock);
+        self.relayout();
+        self.request_redraw();
+    }
+
+    /// Lays out the agent tab: the dock's card below its tab row.
+    pub(in crate::app) fn place_agent(&mut self) {
+        self.agent.rect = Rect::default();
+        if !self.agent_tab_shown() {
+            return;
+        }
+        let card = self.terminal_dock_card(self.aux_tab_dock(AuxTab::Agent));
+        let top = card.y + crate::app::terminal::header_height(card);
+        self.agent.rect = Rect::new(card.x, top, card.w, (card.bottom() - top).max(0.0));
+    }
+
+    /// Starts agent `index` of [`agent_choices`] in the project folder.
+    pub(in crate::app) fn start_agent(&mut self, index: usize) {
+        let Some((name, mut launch)) = agent_choices().into_iter().nth(index) else {
+            return;
+        };
+        launch.cwd = self
+            .editor
+            .root()
+            .map(Path::to_path_buf)
+            .or_else(|| std::env::current_dir().ok())
+            .unwrap_or_default();
+        let proxy = self.link.proxy.clone();
+        let wake = move || {
+            if let Some(proxy) = &proxy {
+                let _ = proxy.send_event(UserEvent::Agent);
+            }
+        };
+        self.agent.name = name;
+        self.agent.scroll = 0.0;
+        match Agent::start(&launch, wake) {
+            Ok(agent) => {
+                self.agent.agent = Some(agent);
+                self.agent.error = None;
+            }
+            Err(e) => {
+                let command = launch.command;
+                self.agent.error = Some(winc_i18n::t!(
+                    "agent-start-failed",
+                    command = command,
+                    error = e.to_string()
+                ));
+            }
+        }
+        self.focus = Focus::Agent;
+        self.request_redraw();
+    }
+
+    /// Stops the agent and empties the conversation; the agent list shows again.
+    pub(in crate::app) fn new_agent_thread(&mut self) {
+        if let Some(agent) = &mut self.agent.agent {
+            agent.stop();
+        }
+        self.agent.agent = None;
+        self.agent.permission = None;
+        self.agent.error = None;
+        self.agent.scroll = 0.0;
+        self.request_redraw();
+    }
+
+    /// Handles what the agent sent.
+    pub(in crate::app) fn poll_agent(&mut self) {
+        let Some(agent) = &mut self.agent.agent else {
+            return;
+        };
+        let events = agent.poll();
+        for event in events {
+            match event {
+                Event::Ready | Event::TurnEnded(_) => {}
+                Event::Updated(applied) => {
+                    if let Some(at) = applied.locations.last() {
+                        self.follow_agent(&at.path.clone(), at.line);
+                    }
+                }
+                Event::Permission(request) => {
+                    self.agent.permission = Some(request);
+                    self.agent.scroll = 0.0;
+                }
+                Event::ReadFile {
+                    id,
+                    path,
+                    line,
+                    limit,
+                } => {
+                    let text = self.agent_read(&path, line, limit);
+                    if let Some(agent) = &mut self.agent.agent {
+                        agent.reply_text(id, text);
+                    }
+                }
+                Event::WriteFile { id, path, content } => {
+                    let result = self.agent_write(&path, &content);
+                    if result.is_ok() {
+                        self.follow_agent(&path, None);
+                    }
+                    if let Some(agent) = &mut self.agent.agent {
+                        agent.reply_ok(id, result);
+                    }
+                }
+                Event::Failed(error) => {
+                    self.agent.error = Some(error);
+                    self.agent.permission = None;
+                }
+            }
+        }
+        self.request_redraw();
+    }
+
+    /// Sends the message in the input, with the files named `@path` attached.
+    pub(in crate::app) fn send_agent_message(&mut self) {
+        let text = self.agent.input.text().trim().to_owned();
+        let Some(agent) = &mut self.agent.agent else {
+            return;
+        };
+        if text.is_empty() || agent.state != State::Ready {
+            return;
+        }
+        let root = self.editor.root().map(Path::to_path_buf);
+        let files: Vec<PathBuf> = text
+            .split_whitespace()
+            .filter_map(|word| word.strip_prefix('@'))
+            .map(|name| name.trim_end_matches([',', '.', ';', ':', ')']))
+            .filter(|name| !name.is_empty())
+            .map(|name| match &root {
+                Some(root) if Path::new(name).is_relative() => root.join(name),
+                _ => PathBuf::from(name),
+            })
+            .filter(|path| winc_backend::fs::is_file(path))
+            .collect();
+        agent.prompt(&text, &files);
+        self.agent.input.set_text("");
+        self.agent.scroll = 0.0;
+        self.request_redraw();
+    }
+
+    /// Stops the running turn; a pending question is answered "cancelled".
+    pub(in crate::app) fn stop_agent_turn(&mut self) {
+        let permission = self.agent.permission.take();
+        if let Some(agent) = &mut self.agent.agent {
+            if let Some(request) = permission {
+                agent.answer_permission(request.id, None);
+            }
+            agent.cancel();
+        }
+        self.request_redraw();
+    }
+
+    /// Answers the pending question with option `index`.
+    pub(in crate::app) fn answer_agent(&mut self, index: usize) {
+        let Some(request) = self.agent.permission.take() else {
+            return;
+        };
+        let option = request.options.get(index).map(|o| o.id.clone());
+        if let Some(agent) = &mut self.agent.agent {
+            agent.answer_permission(request.id, option.as_deref());
+        }
+        self.request_redraw();
+    }
+
+    /// Switches the agent to its next mode.
+    pub(in crate::app) fn next_agent_mode(&mut self) {
+        let Some(agent) = &mut self.agent.agent else {
+            return;
+        };
+        let modes = agent.modes();
+        if modes.is_empty() {
+            return;
+        }
+        let at = (agent.thread.mode.as_ref())
+            .and_then(|m| modes.iter().position(|x| &x.id == m))
+            .map_or(0, |i| (i + 1) % modes.len());
+        let id = modes[at].id.clone();
+        agent.set_mode(&id);
+        self.request_redraw();
+    }
+
+    /// With following on, opens `path` and shows `line` (from 1) or the first change.
+    fn follow_agent(&mut self, path: &Path, line: Option<u32>) {
+        if !self.agent.follow || !winc_backend::fs::is_file(path) {
+            return;
+        }
+        let keep = self.focus;
+        let line = line.map(|l| l.saturating_sub(1) as usize);
+        self.open_path_then(path, move |app| {
+            if let Some(line) = line {
+                app.go_to(line, 0, 0);
+            }
+            app.focus = keep;
+        });
+    }
+}

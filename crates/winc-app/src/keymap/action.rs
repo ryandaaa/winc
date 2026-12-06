@@ -286,6 +286,8 @@ pub enum Action {
     FocusSidebar,
     ShowFiles,
     ShowOutline,
+    /// Show or hide the coding agent panel.
+    ToggleAgent,
     IncreaseFontSize,
     DecreaseFontSize,
     ResetFontSize,
