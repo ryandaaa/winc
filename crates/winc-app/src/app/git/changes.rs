@@ -60,6 +60,8 @@ enum BaseKind {
     Head,
     /// 磁盘上已保存的内容；值是读取时文档记下的磁盘状态，文档的磁盘状态改变后作废。
     Saved(DiskStamp),
+    /// The text before the coding agent changed the file, while the change awaits review.
+    Agent,
 }
 
 /// 后台计算完成的改动。
@@ -118,6 +120,8 @@ pub enum ChangeTarget {
     Next,
     /// 回滚该处改动。
     Revert,
+    /// Keep this change of the coding agent (the others still await review).
+    Keep,
     /// 打开该文件的差异。
     ShowDiff,
     /// 关闭卡片。
@@ -211,6 +215,8 @@ pub(crate) struct LineChanges {
     /// 正在后台读取已保存版本的文档。
     saved_pending: HashSet<DocumentId>,
     saved_results: (Sender<SavedFetched>, Receiver<SavedFetched>),
+    /// Each file's text before the coding agent changed it, while that change awaits review.
+    agent: HashMap<PathBuf, Arc<str>>,
 }
 
 #[cfg(test)]
@@ -236,6 +242,7 @@ impl Default for LineChanges {
             results: channel(),
             saved: HashMap::new(),
             saved_pending: HashSet::new(),
+            agent: HashMap::new(),
             saved_results: channel(),
         }
     }
@@ -250,6 +257,18 @@ impl LineChanges {
         self.computing.clear();
         self.popup = None;
         self.preview = None;
+        self.epoch += 1;
+    }
+
+    /// Sets each file's text before the coding agent changed it (see [`BaseKind::Agent`]); the
+    /// marks are computed again.
+    pub(crate) fn set_agent_bases(&mut self, bases: HashMap<PathBuf, Arc<str>>) {
+        if bases == self.agent {
+            return;
+        }
+        self.agent = bases;
+        self.marks.clear();
+        self.computing.clear();
         self.epoch += 1;
     }
 
@@ -303,12 +322,27 @@ impl LineChanges {
                 let saved = self.saved.get(&doc.id).filter(|s| s.stamp == stamp)?;
                 saved.text.clone()
             }
+            BaseKind::Agent => self.agent.get(doc.path.as_deref()?).cloned(),
         }
     }
 
     /// 返回文档 `id` 已计算的改动所依据的基准种类；没有改动时返回 `None`。
     fn base_kind(&self, id: DocumentId) -> Option<BaseKind> {
         self.marks.get(&id).map(|m| m.base)
+    }
+
+    /// The base and hunk `hunk` of document `doc`'s marks, when they are against the coding
+    /// agent's change.
+    pub(crate) fn agent_hunk(&self, doc: &Document, hunk: usize) -> Option<(Arc<str>, LineHunk)> {
+        if !self.against_agent(doc.id) {
+            return None;
+        }
+        Some((self.base_of(doc)?, self.hunks(doc.id).get(hunk)?.clone()))
+    }
+
+    /// Whether document `id`'s changes are the coding agent's, awaiting review.
+    pub(crate) fn against_agent(&self, id: DocumentId) -> bool {
+        matches!(self.base_kind(id), Some(BaseKind::Agent))
     }
 
     /// 文档 `id` 的改动是否与已保存的版本比较得出（而不是 `HEAD`）。
@@ -340,6 +374,10 @@ impl App {
         else {
             return BaseState::None;
         };
+        // A change of the coding agent awaiting review is marked against the text before it.
+        if let Some(base) = self.git.changes.agent.get(&path) {
+            return BaseState::Ready(base.clone(), BaseKind::Agent);
+        }
         if let Some(root) = self.git.root.as_deref()
             && path.starts_with(root)
         {
@@ -811,10 +849,15 @@ impl App {
             ChangeTarget::Next if popup.hunk + 1 < count => self.open_change_popup(popup.hunk + 1),
             ChangeTarget::Previous | ChangeTarget::Next => {}
             ChangeTarget::Revert => self.revert_change(popup.hunk),
+            ChangeTarget::Keep => {
+                self.git.changes.popup = None;
+                self.keep_agent_hunk(popup.doc, popup.hunk);
+            }
             ChangeTarget::ShowDiff => {
                 self.git.changes.popup = None;
                 match self.git.changes.base_kind(popup.doc) {
                     Some(BaseKind::Saved(_)) => self.compare_with_saved(),
+                    Some(BaseKind::Agent) => self.review_agent_change_of(popup.doc),
                     _ => self.git_show_changes(),
                 }
             }

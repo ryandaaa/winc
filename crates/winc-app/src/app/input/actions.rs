@@ -679,6 +679,7 @@ impl App {
             ShowCommit => self.show_commit(),
             ShowOutline => self.show_outline(),
             ToggleAgent => self.toggle_agent_panel(),
+            AddToAgent => self.add_selection_to_agent(),
             ToggleTerminal => self.toggle_terminal(),
             ToggleTerminalPanel => self.click_terminal_button(),
             ToggleOtherTerminalPanel => self.toggle_other_terminal_dock(),

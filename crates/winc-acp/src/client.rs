@@ -53,6 +53,15 @@ pub enum State {
 /// Arguments and environment variables for terminal sign-in.
 pub type TerminalAuth = (Vec<String>, Vec<(String, String)>);
 
+/// A file attached to a prompt, maybe only some of its lines.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Attachment {
+    /// The file (absolute).
+    pub path: PathBuf,
+    /// The first and last line wanted (from 1), or the whole file.
+    pub lines: Option<(usize, usize)>,
+}
+
 /// A way to sign in that the agent offers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthMethod {
@@ -319,7 +328,7 @@ impl Agent {
     }
 
     /// Sends a prompt: `text`, plus links to `files` (absolute paths) the user attached.
-    pub fn prompt(&mut self, text: &str, files: &[PathBuf]) {
+    pub fn prompt(&mut self, text: &str, files: &[Attachment]) {
         let Some(session) = self.session.clone() else {
             return;
         };
@@ -327,8 +336,8 @@ impl Agent {
             ("type", Json::String("text".into())),
             ("text", Json::String(text.into())),
         ])];
-        for path in files {
-            blocks.push(self.file_block(path));
+        for file in files {
+            blocks.push(self.file_block(file));
         }
         self.thread.push_user(text);
         let params = Json::object([
@@ -341,12 +350,16 @@ impl Agent {
 
     /// The prompt block for an attached file: an image when the agent takes images, the file's
     /// text when it takes embedded context, otherwise a link it reads itself.
-    fn file_block(&self, path: &Path) -> Json {
-        let uri = file_uri(path);
+    fn file_block(&self, file: &Attachment) -> Json {
+        let path = file.path.as_path();
+        let mut uri = file_uri(path);
+        if let Some((first, last)) = file.lines {
+            uri = format!("{uri}#L{first}:{last}");
+        }
         let name = path
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-        let image = image_mime(path).filter(|_| self.capabilities.image);
+        let image = image_mime(path).filter(|_| self.capabilities.image && file.lines.is_none());
         if let Some(mime) = image
             && let Ok(bytes) = std::fs::read(path)
             && bytes.len() <= MAX_EMBED * 8
@@ -363,6 +376,13 @@ impl Agent {
             && bytes.len() <= MAX_EMBED
             && let Ok(text) = String::from_utf8(bytes)
         {
+            let text = match file.lines {
+                Some((first, last)) => (text.split_inclusive('\n'))
+                    .skip(first - 1)
+                    .take(last + 1 - first)
+                    .collect(),
+                None => text,
+            };
             let resource = Json::object([("uri", Json::String(uri)), ("text", Json::String(text))]);
             return Json::object([
                 ("type", Json::String("resource".into())),

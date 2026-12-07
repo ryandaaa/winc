@@ -18,6 +18,7 @@ mod files;
 pub(crate) mod history;
 mod input;
 pub(crate) mod mention;
+mod selection;
 mod sign_in;
 
 /// An agent Winc knows how to start.
@@ -103,6 +104,8 @@ pub enum AgentHit {
     SignIn(usize),
     /// Try again after signing in in a terminal.
     Retry,
+    /// Cancel the queued message.
+    Unqueue,
     /// Flip an on/off config option (index into the agent's options).
     Toggle(usize),
     /// The context usage ring (hover shows the numbers).
@@ -423,6 +426,28 @@ impl App {
         self.request_redraw();
     }
 
+    /// With the window in the background, asks for attention and keeps `message` to show when
+    /// the user comes back (like long terminal commands).
+    fn agent_attention(&mut self, message: impl Into<String>) {
+        if self.window.focused {
+            return;
+        }
+        self.terminal.pending_notice = Some(message.into());
+        if let Some(window) = &self.window.handle {
+            window.request_user_attention(Some(winit::window::UserAttentionType::Informational));
+        }
+    }
+
+    /// Cancels the message waiting for the turn to end; its text goes back to the box.
+    pub(in crate::app) fn unqueue_agent_message(&mut self) {
+        if let Some(text) = self.agent.queued.take()
+            && self.agent.input.text().trim().is_empty()
+        {
+            self.agent.input.set_text(&text);
+        }
+        self.request_redraw();
+    }
+
     /// Handles what the agent sent.
     pub(in crate::app) fn poll_agent(&mut self) {
         let Some(agent) = &mut self.agent.agent else {
@@ -440,7 +465,25 @@ impl App {
                         }
                     }
                 }
-                Event::TurnEnded(_) => self.save_agent_thread(),
+                Event::TurnEnded(reason) => {
+                    self.save_agent_thread();
+                    self.agent_attention(winc_i18n::t!("agent-done"));
+                    match self.agent.queued.take() {
+                        // Stopped by the user: the waiting message goes back to the box.
+                        Some(text) if reason == "cancelled" => {
+                            if self.agent.input.text().trim().is_empty() {
+                                self.agent.input.set_text(&text);
+                            }
+                        }
+                        Some(text) => {
+                            let files = self.agent_files(&text);
+                            if let Some(agent) = &mut self.agent.agent {
+                                agent.prompt(&text, &files);
+                            }
+                        }
+                        None => {}
+                    }
+                }
                 Event::Updated(applied) => {
                     if let Some(at) = applied.locations.last() {
                         self.follow_agent(&at.path.clone(), at.line);
@@ -448,6 +491,10 @@ impl App {
                     self.remember_agent_commands();
                 }
                 Event::Permission(request) => {
+                    self.agent_attention(winc_i18n::t!(
+                        "agent-asks",
+                        title = request.title.clone()
+                    ));
                     self.agent.permission = Some(request);
                     self.agent.scroll = 0.0;
                 }
@@ -498,31 +545,48 @@ impl App {
             }
             return;
         }
+        let Some(agent) = &mut self.agent.agent else {
+            return;
+        };
+        // While the agent works (or starts), the message waits and goes when the turn ends.
+        if agent.busy() || agent.state == State::Starting {
+            self.agent.queued = Some(match self.agent.queued.take() {
+                Some(earlier) => format!("{earlier}\n\n{text}"),
+                None => text,
+            });
+            self.agent.input.set_text("");
+            return self.request_redraw();
+        }
+        if agent.state != State::Ready {
+            return;
+        }
         let files = self.agent_files(&text);
         let Some(agent) = &mut self.agent.agent else {
             return;
         };
-        if agent.state != State::Ready {
-            return;
-        }
         agent.prompt(&text, &files);
         self.agent.input.set_text("");
         self.agent.scroll = 0.0;
         self.request_redraw();
     }
 
-    /// The existing files named `@path` in `text` (relative to the project folder).
-    fn agent_files(&self, text: &str) -> Vec<PathBuf> {
+    /// The existing files named `@path` (or `@path#L5-12`) in `text`, relative to the project
+    /// folder.
+    fn agent_files(&self, text: &str) -> Vec<winc_acp::Attachment> {
         let root = self.editor.root().map(Path::to_path_buf);
         text.split_whitespace()
             .filter_map(|word| word.strip_prefix('@'))
             .map(|name| name.trim_end_matches([',', '.', ';', ':', ')']))
             .filter(|name| !name.is_empty())
-            .map(|name| match &root {
-                Some(root) if Path::new(name).is_relative() => root.join(name),
-                _ => PathBuf::from(name),
+            .map(selection::split_lines)
+            .map(|(name, lines)| winc_acp::Attachment {
+                path: match &root {
+                    Some(root) if Path::new(name).is_relative() => root.join(name),
+                    _ => PathBuf::from(name),
+                },
+                lines,
             })
-            .filter(|path| winc_backend::fs::is_file(path))
+            .filter(|file| winc_backend::fs::is_file(&file.path))
             .collect()
     }
 

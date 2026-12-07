@@ -650,6 +650,7 @@ pub fn editor_menu(
         menu.push(Item(PastePlain, editable));
     }
     menu.push(Item(CopyReference, true));
+    menu.extend([Separator, Item(AddToAgent, saved)]);
     menu
 }
 

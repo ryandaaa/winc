@@ -125,20 +125,6 @@ pub(super) fn layout(
             }
         }
     }
-    // The first message waits until the agent has started.
-    if let Some(text) = &app.agent.queued {
-        let lines = wrap(frame, size, text, area.w - 24.0);
-        let h = lines.len() as f32 * LINE + 14.0;
-        if draw {
-            let bubble = Rect::new(area.x, y, area.w, h);
-            frame.rect_clipped(bubble, 8.0, p.selected_inactive, clip);
-            for (i, line) in lines.iter().enumerate() {
-                let row = Rect::new(area.x + 12.0, y + 7.0 + i as f32 * LINE, area.w, LINE);
-                draw_mentions(app, frame, row, line, clip);
-            }
-        }
-        y += h + GAP;
-    }
     // Still working, nothing visible yet: a "thinking" row.
     let quiet = match agent.thread.entries.last() {
         Some(Entry::Agent(_) | Entry::Thought(_)) => false,
@@ -167,6 +153,38 @@ pub(super) fn layout(
             );
         }
         y += LINE + GAP;
+    }
+    // A message waiting for the agent to start or finish its turn: dimmed, with a label and a
+    // button to take it back.
+    if let Some(text) = &app.agent.queued {
+        let lines = wrap(frame, size, text, area.w - 24.0);
+        let h = lines.len() as f32 * LINE + 14.0 + 22.0;
+        if draw {
+            let head = Rect::new(area.x, y, area.w, 22.0);
+            ui_text_small(
+                frame,
+                app,
+                area.x + 2.0,
+                head,
+                t!("agent-queued"),
+                p.text_dim,
+                clip,
+            );
+            let close = Rect::new(head.right() - 20.0, head.y + 2.0, 18.0, 18.0);
+            let hovered = app.pointer.hover == Hover::Agent(AgentHit::Unqueue);
+            let ink = if hovered { p.text } else { p.text_dim };
+            icons::close(frame, center(close), 9.0, ink, clip);
+            if let Some(hits) = hits.as_deref_mut() {
+                hits.push((close, AgentHit::Unqueue));
+            }
+            let bubble = Rect::new(area.x, y + 22.0, area.w, h - 22.0);
+            frame.rect_clipped(bubble, 8.0, p.selected_inactive.alpha(0.5), clip);
+            for (i, line) in lines.iter().enumerate() {
+                let row = Rect::new(area.x + 12.0, y + 29.0 + i as f32 * LINE, area.w, LINE);
+                draw_mentions(app, frame, row, line, clip);
+            }
+        }
+        y += h + GAP;
     }
     if let Some(request) = &app.agent.permission {
         y += permission_card(app, frame, area, y, request, hits) + GAP;

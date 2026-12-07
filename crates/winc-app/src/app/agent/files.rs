@@ -5,6 +5,8 @@ use std::path::Path;
 use winc_core::{EditKind, Selection, Transaction};
 use winc_editor::diff_view::{DiffSide, DiffView};
 
+use std::sync::Arc;
+
 use super::*;
 
 impl App {
@@ -52,7 +54,73 @@ impl App {
             }),
             None => {}
         }
+        self.sync_agent_bases();
         Ok(())
+    }
+
+    /// Marks every file awaiting review in the editor against its text before the agent, so
+    /// the gutter shows each change and its card can roll a single one back.
+    fn sync_agent_bases(&mut self) {
+        let bases = (self.agent.reviews.iter())
+            .map(|r| (r.path.clone(), Arc::from(r.old.as_deref().unwrap_or(""))))
+            .collect();
+        self.git.changes.set_agent_bases(bases);
+    }
+
+    /// Keeps change `hunk` of document `id`: the text before the agent takes it in, so only the
+    /// other changes still await review. With none left, the file's review is done.
+    pub(in crate::app) fn keep_agent_hunk(&mut self, id: winc_editor::DocumentId, hunk: usize) {
+        let Some(doc) = self.editor.documents.iter().find(|d| d.id == id) else {
+            return;
+        };
+        let Some((base, h)) = self.git.changes.agent_hunk(doc, hunk) else {
+            return;
+        };
+        let now = doc
+            .text()
+            .rope()
+            .map(ToString::to_string)
+            .unwrap_or_default();
+        let lines = |text: &str, range: std::ops::Range<usize>| -> String {
+            text.split_inclusive('\n')
+                .skip(range.start)
+                .take(range.len())
+                .collect()
+        };
+        let total = base.split_inclusive('\n').count();
+        let kept = lines(&base, 0..h.old.start)
+            + &lines(&now, h.new.clone())
+            + &lines(&base, h.old.end..total);
+        let path = doc.path.clone();
+        if let Some(index) = self
+            .agent
+            .reviews
+            .iter()
+            .position(|r| Some(&r.path) == path.as_ref())
+        {
+            if kept == now {
+                self.agent.reviews.remove(index);
+            } else {
+                self.agent.reviews[index].old = Some(kept);
+            }
+        }
+        self.sync_agent_bases();
+        self.request_redraw();
+    }
+
+    /// Opens the review of the file of document `id`.
+    pub(in crate::app) fn review_agent_change_of(&mut self, id: winc_editor::DocumentId) {
+        let path = (self.editor.documents.iter())
+            .find(|d| d.id == id)
+            .and_then(|d| d.path.clone());
+        if let Some(index) = self
+            .agent
+            .reviews
+            .iter()
+            .position(|r| Some(&r.path) == path.as_ref())
+        {
+            self.review_agent_change(index);
+        }
     }
 
     /// Replaces the text of `path` with `content`.
@@ -92,12 +160,14 @@ impl App {
         if index < self.agent.reviews.len() {
             self.agent.reviews.remove(index);
         }
+        self.sync_agent_bases();
         self.request_redraw();
     }
 
     /// Keeps every change.
     pub(in crate::app) fn accept_all_agent_changes(&mut self) {
         self.agent.reviews.clear();
+        self.sync_agent_bases();
         self.request_redraw();
     }
 
@@ -107,6 +177,7 @@ impl App {
             return;
         }
         let review = self.agent.reviews.remove(index);
+        self.sync_agent_bases();
         let result = match &review.old {
             Some(old) => self.put_text(&review.path, old),
             None => {

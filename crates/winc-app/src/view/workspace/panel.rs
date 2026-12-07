@@ -1190,6 +1190,7 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
                     t!("workspace-tip-next-change"),
                     Some(Action::NextDifference),
                 ),
+                ChangeTarget::Keep => t!("agent-keep-change").to_owned(),
                 ChangeTarget::Revert => with_key(
                     t!("workspace-tip-revert-change"),
                     Some(Action::GitRevertChange),

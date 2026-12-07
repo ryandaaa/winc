@@ -171,6 +171,7 @@ impl Action {
             | ShowFiles
             | ShowOutline
             | ToggleAgent
+            | AddToAgent
             | IncreaseFontSize
             | DecreaseFontSize
             | ResetFontSize

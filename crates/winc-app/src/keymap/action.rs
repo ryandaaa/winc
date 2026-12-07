@@ -288,6 +288,8 @@ pub enum Action {
     ShowOutline,
     /// Show or hide the coding agent panel.
     ToggleAgent,
+    /// Mention the editor's selection (or file) in the agent's message box.
+    AddToAgent,
     IncreaseFontSize,
     DecreaseFontSize,
     ResetFontSize,

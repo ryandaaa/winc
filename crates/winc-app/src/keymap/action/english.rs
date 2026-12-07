@@ -225,6 +225,7 @@ impl Action {
             ShowFiles => "Show Explorer",
             ShowOutline => "Show Outline",
             ToggleAgent => "Toggle Agent Panel",
+            AddToAgent => "Add Selection to Agent",
             IncreaseFontSize => "Increase Font Size",
             DecreaseFontSize => "Decrease Font Size",
             ResetFontSize => "Reset Font Size",

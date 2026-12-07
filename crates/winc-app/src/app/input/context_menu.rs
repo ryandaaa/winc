@@ -288,6 +288,7 @@ pub enum MenuCommand {
     /// 列出当前文档的全部书签。
     ListBookmarks,
     Format,
+    AddToAgent,
     FormatSelection,
     Fix,
     /// 编辑区菜单「比较」中的一项：把整篇文档与剪贴板中的文字比较。
@@ -1073,6 +1074,7 @@ impl MenuCommand {
             MenuCommand::RemoveBookmark => t!("menu-remove-bookmark"),
             MenuCommand::ListBookmarks => t!("cmd-list-bookmarks"),
             MenuCommand::Format => t!("cmd-format"),
+            MenuCommand::AddToAgent => t!("cmd-add-to-agent"),
             MenuCommand::CompareWithClipboard => t!("menu-compare-with-clipboard"),
             MenuCommand::CompareSelectionWithClipboard => {
                 t!("menu-compare-selection-with-clipboard")
@@ -1182,6 +1184,7 @@ impl MenuCommand {
             MenuCommand::AddBookmark | MenuCommand::RemoveBookmark => Action::ToggleBookmark,
             MenuCommand::ListBookmarks => Action::ListBookmarks,
             MenuCommand::Format => Action::Format,
+            MenuCommand::AddToAgent => Action::AddToAgent,
             MenuCommand::FormatSelection => Action::FormatSelection,
             MenuCommand::Fix => Action::Fix,
             MenuCommand::CompareWithClipboard | MenuCommand::CompareSelectionWithClipboard => {

@@ -233,6 +233,7 @@ impl Action {
             ShowFiles => t!("cmd-show-files"),
             ShowOutline => t!("cmd-show-outline"),
             ToggleAgent => t!("cmd-toggle-agent"),
+            AddToAgent => t!("cmd-add-to-agent"),
             IncreaseFontSize => t!("cmd-increase-font-size"),
             DecreaseFontSize => t!("cmd-decrease-font-size"),
             ResetFontSize => t!("cmd-reset-font-size"),
