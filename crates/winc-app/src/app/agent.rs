@@ -179,6 +179,8 @@ pub(crate) struct AgentPanel {
     pub(crate) signing_in: bool,
     /// The toolbar buttons that did not fit, listed by the "more" dropdown.
     pub(crate) overflow: Vec<Overflow>,
+    /// The slash commands last saved for the running agent.
+    pub(crate) remembered: Vec<winc_acp::Command>,
     /// Link addresses and choice texts of the last frame; [`AgentHit::Link`] and
     /// [`AgentHit::Answer`] index into it.
     pub(crate) targets: Vec<String>,
@@ -218,6 +220,7 @@ impl Default for AgentPanel {
             mention_word: None,
             signing_in: false,
             overflow: Vec::new(),
+            remembered: Vec::new(),
             toggled: std::collections::HashSet::new(),
             queued: None,
         }
@@ -442,6 +445,7 @@ impl App {
                     if let Some(at) = applied.locations.last() {
                         self.follow_agent(&at.path.clone(), at.line);
                     }
+                    self.remember_agent_commands();
                 }
                 Event::Permission(request) => {
                     self.agent.permission = Some(request);

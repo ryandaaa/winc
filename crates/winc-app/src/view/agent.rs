@@ -35,26 +35,137 @@ pub(in crate::view) fn draw_agent(app: &mut App, frame: &mut Frame<'_>) -> Optio
     caret
 }
 
-/// The panel before the first message: a heading, and why the last start failed.
+/// No agent yet: a mark, what the panel is for, how `/` and `@` help, and recent conversations.
+/// The block sits a little above the middle; with history it starts higher.
 fn draw_empty(app: &App, frame: &mut Frame<'_>, feed: Rect, hits: &mut Vec<(Rect, AgentHit)>) {
     let p = &*app.palette;
-    let mut top = draw_empty_state(
-        app,
-        frame,
-        (feed, feed),
-        t!("agent-empty-title"),
-        Some(t!("agent-empty-detail")),
-    ) + 8.0;
-    if let Some(error) = &app.agent.error {
-        for line in wrap(frame, app.fonts.ui_small, error, feed.w - 2.0 * PAD) {
-            let w = frame.measure(Font::ui(app.fonts.ui_small), &line);
-            let row = Rect::new(feed.x, top, feed.w, 18.0);
-            let x = feed.x + ((feed.w - w) / 2.0).max(PAD);
-            ui_text_small(frame, app, x, row, &line, p.error, feed);
-            top += 18.0;
-        }
+    let small = app.fonts.ui_small;
+    let width = feed.w - 2.0 * PAD;
+    let history = app.agent_history_here();
+    let shown = history.len().min(5);
+    let errors = (app.agent.error.as_deref())
+        .map(|e| wrap(frame, small, e, width))
+        .unwrap_or_default();
+    let block = 40.0
+        + 16.0
+        + 22.0
+        + 20.0
+        + 18.0
+        + 26.0
+        + errors.len() as f32 * 18.0
+        + if shown > 0 {
+            36.0 + 24.0 + shown as f32 * 32.0
+        } else {
+            0.0
+        };
+    let mut top = (feed.y + (feed.h - block) * 0.4).max(feed.y + 16.0);
+    let cx = feed.x + feed.w / 2.0;
+
+    // The mark: the sparkle on a soft accent tile.
+    let tile = Rect::new(cx - 20.0, top, 40.0, 40.0);
+    frame.rect_clipped(tile, 10.0, p.accent.alpha(0.14), feed);
+    icons::sparkle(frame, center(tile), p.accent, feed);
+    top += 40.0 + 16.0;
+
+    let centered = |frame: &mut Frame<'_>, size: f32, text: &str, color, y: f32| {
+        let text = ellipsize(frame, text, size, width);
+        let w = frame.measure(Font::ui(size), &text);
+        let row = Rect::new(feed.x, y, feed.w, 22.0);
+        label(frame, app, size, (cx - w / 2.0, row), &text, color, feed);
+    };
+    centered(frame, app.fonts.ui, t!("agent-empty-title"), p.text, top);
+    top += 22.0;
+    centered(frame, small, t!("agent-empty-detail"), p.text_dim, top);
+    top += 20.0 + 18.0;
+
+    // Key hints: a keycap and what it does, side by side.
+    let hints = [
+        ("/", t!("agent-hint-commands")),
+        ("@", t!("agent-hint-files")),
+    ];
+    let cap_w = 20.0;
+    let gap = 18.0;
+    let total: f32 = (hints.iter())
+        .map(|(_, text)| cap_w + 6.0 + frame.measure(Font::ui(small), text))
+        .sum::<f32>()
+        + gap * (hints.len() - 1) as f32;
+    let mut x = cx - total / 2.0;
+    for (key, text) in hints {
+        let cap = Rect::new(x, top, cap_w, 20.0);
+        frame.rect_clipped(cap, 5.0, p.border, feed);
+        frame.rect_clipped(cap.inset(1.0, 1.0), 4.0, p.editor_bg, feed);
+        let kw = frame.measure(Font::mono(small), key);
+        let baseline = ui_baseline(app, cap, small);
+        frame.text(
+            Font::mono(small),
+            (center(cap).0 - kw / 2.0, baseline),
+            key,
+            p.text,
+            feed,
+        );
+        x = ui_text_small(frame, app, cap.right() + 6.0, cap, text, p.text_muted, feed) + gap;
     }
-    draw_history(app, frame, feed, top + 8.0, hits);
+    top += 26.0;
+
+    for line in &errors {
+        centered(frame, small, line, p.error, top);
+        top += 18.0;
+    }
+    if shown == 0 {
+        return;
+    }
+
+    // Recent conversations: a quiet header, then rows in one rounded card.
+    top += 36.0;
+    let list_x = feed.x + PAD;
+    let header = Rect::new(list_x, top, width, 20.0);
+    ui_text_small(
+        frame,
+        app,
+        list_x + 2.0,
+        header,
+        t!("agent-history"),
+        p.text_dim,
+        feed,
+    );
+    top += 24.0;
+    let card = Rect::new(list_x, top, width, shown as f32 * 32.0);
+    frame.rect_clipped(card, 8.0, p.border, feed);
+    frame.rect_clipped(card.inset(1.0, 1.0), 7.0, p.editor_bg, feed);
+    for (n, (index, saved)) in history.into_iter().take(shown).enumerate() {
+        let row = Rect::new(card.x + 1.0, top + n as f32 * 32.0, card.w - 2.0, 32.0);
+        if n > 0 {
+            let rule = Rect::new(row.x + 12.0, row.y, row.w - 24.0, 1.0);
+            frame.rect_clipped(rule, 0.0, p.border.alpha(0.6), feed);
+        }
+        let forget_hovered = app.pointer.hover == Hover::Agent(AgentHit::Forget(index));
+        let hovered = forget_hovered || app.pointer.hover == Hover::Agent(AgentHit::History(index));
+        if hovered {
+            let radius = if n == 0 || n + 1 == shown { 7.0 } else { 0.0 };
+            frame.rect_clipped(row.inset(0.0, 1.0), radius, p.hover, feed);
+        }
+        let cy = center(row).1;
+        icons::history(frame, (row.x + 18.0, cy), p.text_dim, feed);
+        let close = Rect::new(row.right() - 28.0, row.y + 6.0, 20.0, 20.0);
+        let when = crate::app::agent::history::ago(saved.updated);
+        let when_w = frame.measure(Font::ui(small), &when);
+        let text_x = row.x + 34.0;
+        let end = if hovered {
+            close.x - 4.0
+        } else {
+            row.right() - 12.0
+        };
+        let title_room = (end - when_w - 12.0 - text_x).max(0.0);
+        let title = ellipsize(frame, &saved.title, small, title_room);
+        ui_text_small(frame, app, text_x, row, &title, p.text, feed);
+        ui_text_small(frame, app, end - when_w, row, &when, p.text_dim, feed);
+        if hovered {
+            let color = if forget_hovered { p.text } else { p.text_muted };
+            icons::close(frame, center(close), 9.0, color, feed);
+            hits.push((close, AgentHit::Forget(index)));
+        }
+        hits.push((row, AgentHit::History(index)));
+    }
 }
 
 /// The agent asks to sign in: its message and one button per method.
@@ -132,65 +243,6 @@ fn draw_sign_in(
             true,
             hits,
         );
-    }
-}
-
-/// The saved conversations of this folder, under the empty state.
-fn draw_history(
-    app: &App,
-    frame: &mut Frame<'_>,
-    feed: Rect,
-    mut top: f32,
-    hits: &mut Vec<(Rect, AgentHit)>,
-) {
-    let p = &*app.palette;
-    let list = app.agent_history_here();
-    if list.is_empty() {
-        return;
-    }
-    let row_h = 26.0;
-    let x = feed.x + PAD;
-    let w = feed.w - 2.0 * PAD;
-    ui_text_small(
-        frame,
-        app,
-        x,
-        Rect::new(x, top, w, 18.0),
-        t!("agent-history"),
-        p.text_muted,
-        feed,
-    );
-    top += 22.0;
-    for (index, saved) in list.into_iter().take(12) {
-        if top + row_h > feed.y + feed.h {
-            break;
-        }
-        let row = Rect::new(x, top, w, row_h);
-        let hovered = app.pointer.hover == Hover::Agent(AgentHit::History(index));
-        if hovered {
-            frame.rect_clipped(row, 4.0, p.selected_inactive, feed);
-        }
-        let when = crate::app::agent::history::ago(saved.updated);
-        let when_w = frame.measure(Font::ui(app.fonts.ui_small), &when);
-        let close = Rect::new(row.x + row.w - 22.0, row.y + 4.0, 18.0, 18.0);
-        let text_w = (row.w - when_w - 40.0).max(0.0);
-        let clip = Rect::new(row.x + 6.0, row.y, text_w, row_h);
-        ui_text_small(frame, app, row.x + 6.0, row, &saved.title, p.text, clip);
-        ui_text_small(
-            frame,
-            app,
-            close.x - when_w - 6.0,
-            row,
-            &when,
-            p.text_muted,
-            feed,
-        );
-        if hovered || app.pointer.hover == Hover::Agent(AgentHit::Forget(index)) {
-            icons::close(frame, center(close), 10.0, p.text_muted, feed);
-        }
-        hits.push((close, AgentHit::Forget(index)));
-        hits.push((row, AgentHit::History(index)));
-        top += row_h;
     }
 }
 

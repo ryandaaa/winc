@@ -182,3 +182,64 @@ impl App {
         self.request_redraw();
     }
 }
+
+/// The commands file: each agent's last known slash commands, so `/` lists them before the
+/// agent has started.
+fn commands_path() -> Option<PathBuf> {
+    Some(
+        winc_config::state_path()?
+            .parent()?
+            .join("agent-commands.json"),
+    )
+}
+
+/// The last known slash commands of agent `name`.
+pub(crate) fn known_commands(name: &str) -> Vec<winc_acp::Command> {
+    let Some(text) = commands_path().and_then(|p| winc_backend::fs::read_to_string(p).ok()) else {
+        return Vec::new();
+    };
+    let field = |j: &Json, k: &str| j.get(k).and_then(Json::as_str).map(str::to_owned);
+    (Json::parse(&text).as_ref())
+        .and_then(|json| json.get(name)?.as_array().map(<[Json]>::to_vec))
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|c| {
+            Some(winc_acp::Command {
+                name: field(c, "name")?,
+                description: field(c, "description").unwrap_or_default(),
+                hint: field(c, "hint"),
+            })
+        })
+        .collect()
+}
+
+/// Remembers `commands` as agent `name`'s slash commands.
+pub(crate) fn remember_commands(name: &str, commands: &[winc_acp::Command]) {
+    let Some(path) = commands_path() else {
+        return;
+    };
+    let mut root = (winc_backend::fs::read_to_string(&path).ok())
+        .and_then(|t| Json::parse(&t))
+        .and_then(|j| match j {
+            Json::Object(map) => Some(map),
+            _ => None,
+        })
+        .unwrap_or_default();
+    let list = (commands.iter())
+        .map(|c| {
+            let mut fields = vec![
+                ("name", Json::String(c.name.clone())),
+                ("description", Json::String(c.description.clone())),
+            ];
+            if let Some(hint) = &c.hint {
+                fields.push(("hint", Json::String(hint.clone())));
+            }
+            Json::object(fields)
+        })
+        .collect();
+    root.insert(name.to_owned(), Json::Array(list));
+    if let Some(dir) = path.parent() {
+        let _ = winc_backend::fs::create_dir_all(dir);
+    }
+    let _ = winc_backend::fs::write(&path, Json::Object(root).compact());
+}

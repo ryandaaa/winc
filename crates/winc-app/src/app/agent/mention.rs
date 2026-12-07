@@ -49,13 +49,44 @@ impl App {
         };
     }
 
-    /// The agent's slash commands that start with (then contain) `query`.
-    fn command_mentions(&self, query: &str) -> Vec<Mention> {
+    /// The chosen agent's name.
+    fn chosen_agent_name(&self) -> String {
+        agent_choices()
+            .get(self.agent.choice)
+            .map_or_else(String::new, |(name, _)| name.clone())
+    }
+
+    /// Saves the running agent's slash commands when they changed.
+    pub(in crate::app) fn remember_agent_commands(&mut self) {
         let Some(agent) = &self.agent.agent else {
-            return Vec::new();
+            return;
         };
+        let commands = &agent.thread.commands;
+        if commands.is_empty() || *commands == self.agent.remembered {
+            return;
+        }
+        let commands = commands.clone();
+        history::remember_commands(&self.chosen_agent_name(), &commands);
+        self.agent.remembered = commands;
+    }
+
+    /// The agent's slash commands that start with (then contain) `query`: the running agent's,
+    /// or the ones it had last time. Without any, one row explains when they come.
+    fn command_mentions(&self, query: &str) -> Vec<Mention> {
+        let running = (self.agent.agent.as_ref()).map(|a| a.thread.commands.clone());
+        let commands = match running {
+            Some(list) if !list.is_empty() => list,
+            _ => history::known_commands(&self.chosen_agent_name()),
+        };
+        if commands.is_empty() {
+            return vec![Mention {
+                label: winc_i18n::t!("agent-no-commands").to_owned(),
+                detail: winc_i18n::t!("agent-no-commands-detail").to_owned(),
+                insert: String::new(),
+            }];
+        }
         let query = query.to_lowercase();
-        let mut list: Vec<(bool, Mention)> = (agent.thread.commands.iter())
+        let mut list: Vec<(bool, Mention)> = (commands.iter())
             .filter_map(|c| {
                 let name = c.name.to_lowercase();
                 let prefix = name.starts_with(&query);
@@ -117,6 +148,9 @@ impl App {
         let Some(mention) = self.agent.mentions.get(index).cloned() else {
             return;
         };
+        if mention.insert.is_empty() {
+            return self.dismiss_agent_mentions();
+        }
         let Some((start, _)) = self.agent.mention_word.clone() else {
             return;
         };
