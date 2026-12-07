@@ -25,6 +25,7 @@ use crate::keymap::{self, Action};
 use crate::layout::{SearchParts, drawn_scroll, drawn_scroll_line, scrollbar_thumb};
 use crate::theme::*;
 
+mod agent;
 mod alert;
 mod controls;
 mod dialog;
@@ -196,6 +197,7 @@ pub fn draw(app: &mut App, frame: &mut Frame<'_>) {
     // 侧栏开关和窗口按钮画在终端之上：面板在右边、最大化且侧栏收起时伸到它们下面。
     draw_sidebar_button(app, frame);
     draw_window_controls(app, frame);
+    workspace::unified_title::draw_unified_title_bar(app, frame);
     draw_status(app, frame);
     draw_island_corners(app, frame, !covered && !git_full, !git_full);
     draw_file_drop(app, frame);
@@ -625,7 +627,12 @@ fn draw_search_field(
 /// 侧栏中空列表说明的居中范围（逻辑像素）：顶栏以下的整个侧栏。
 fn sidebar_span(app: &App) -> Rect {
     let s = app.layout.sidebar;
-    Rect::new(s.x, TOP_BAR_END, s.w, (s.bottom() - TOP_BAR_END).max(0.0))
+    Rect::new(
+        s.x,
+        crate::layout::top_bar_end(),
+        s.w,
+        (s.bottom() - crate::layout::top_bar_end()).max(0.0),
+    )
 }
 
 /// 空状态说明和下面按钮之间的距离（逻辑像素）：比说明的两行之间宽，看得出按钮不是说明的一部分。

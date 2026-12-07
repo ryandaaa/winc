@@ -576,6 +576,10 @@ impl Palette {
             TokenKind::Deleted => self.error,
             TokenKind::Warning => self.warning,
             TokenKind::Separator => self.text_dim,
+            TokenKind::Bracket0 => rainbow(self.dark, 0),
+            TokenKind::Bracket1 => rainbow(self.dark, 1),
+            TokenKind::Bracket2 => rainbow(self.dark, 2),
+            TokenKind::Bracket3 => rainbow(self.dark, 3),
         }
     }
 
@@ -944,3 +948,11 @@ pub const LIGHTS_GAP: f32 = (BUTTON - 14.0) + BUTTON_GAP;
 
 #[cfg(test)]
 mod tests;
+
+/// Rainbow colours for nesting levels (yellow, purple, cyan, red, repeating): bracket glyphs and
+/// indent guides when `editor.rainbowBrackets` is on. Light themes get darker shades.
+pub fn rainbow(dark: bool, level: usize) -> Color {
+    const DARK: [u32; 4] = [0xe5c07b, 0xc678dd, 0x56b6c2, 0xe06c75];
+    const LIGHT: [u32; 4] = [0xb08800, 0x9a3fbf, 0x0f8a9c, 0xc8364a];
+    Color::hex(if dark { DARK } else { LIGHT }[level % 4])
+}

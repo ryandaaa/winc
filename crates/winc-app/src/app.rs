@@ -4,6 +4,7 @@
 //! `view/` 读取这些状态绘制一帧。事件从 `winit` 的事件循环进入，经 `keyboard`、`mouse` 转成
 //! [`Action`](crate::keymap::Action)，或直接修改状态。
 
+pub(crate) mod agent;
 pub(crate) mod animation;
 pub(crate) mod diff;
 pub(crate) mod editor;
@@ -13,6 +14,7 @@ pub(crate) mod hits;
 mod hover;
 mod input;
 mod lifecycle;
+pub(crate) mod local_complete;
 pub(crate) mod lsp;
 pub(crate) mod preview;
 mod release_notes;
@@ -74,6 +76,7 @@ pub(crate) use lifecycle::notice::NoticeHit;
 pub use lifecycle::notice::{Notice, NoticeAction, NoticeKey, NoticeKind};
 pub use lifecycle::title_bar::WindowControl;
 pub(crate) use lifecycle::title_bar::resize_cursor;
+pub(crate) use lifecycle::unified_title::LIGHT_CONTROLS;
 pub(crate) use lifecycle::wallpaper::Layer as WallpaperLayer;
 use lifecycle::window::frame_interval;
 pub(crate) use scroll::ScrollTarget;
@@ -151,6 +154,8 @@ type OrderedTask = Box<dyn FnOnce() + Send>;
 pub enum UserEvent {
     /// 语言服务器有事件等待本窗口处理。
     Lsp(u64),
+    /// The coding agent sent something.
+    Agent,
     /// 后台完成服务器查找、项目估算或进程采样。
     LspTask(Box<lsp::Background>),
 
@@ -350,6 +355,8 @@ pub enum UserEvent {
     FolderListed,
     /// 后台为链接地址的补全读好了一个目录。
     LinkFolderListed,
+    /// The Java class index for local completion was built in the background.
+    JavaIndexed,
     /// 后台启动好了对一个目录的监视，或者没能启动。
     WatcherStarted,
     /// 到远端主机的连接意外中断。
@@ -501,6 +508,8 @@ pub enum Focus {
     CommitList,
     /// 文件视图底部大纲的符号列表。
     Outline,
+    /// The message input of the agent panel.
+    Agent,
     /// 日志标签列表标题栏的筛选输入框。
     LogFilter,
     /// 日志标签左侧标题栏的分支、标签搜索输入框。
@@ -795,6 +804,10 @@ pub struct App {
     pub editor: Editor,
     /// 本窗口的语言服务器和文档同步状态。
     pub(crate) lsp: lsp::Manager,
+    /// Completion without a language server: Java and snippets.
+    pub(crate) local: local_complete::LocalComplete,
+    /// The coding agent panel (Agent Client Protocol).
+    pub(crate) agent: agent::AgentPanel,
     /// 终端面板（终端模块）。
     pub(crate) terminal: terminal::TerminalPanel,
     /// 当前目录的运行配置。
@@ -1054,6 +1067,7 @@ impl App {
             UserEvent::RemoteListed => self.poll_remote_listings(),
             UserEvent::FolderListed => self.poll_folder_levels(),
             UserEvent::LinkFolderListed => self.poll_link_folders(),
+            UserEvent::JavaIndexed => self.poll_java_index(),
             UserEvent::WatcherStarted => self.poll_watchers(),
             UserEvent::FormatPlanned => self.poll_formatting(),
             UserEvent::ToolsPlanned => self.poll_tool_plans(),

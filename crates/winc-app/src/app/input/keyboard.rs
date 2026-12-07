@@ -172,6 +172,15 @@ impl App {
         {
             return;
         }
+        // Snippets: Tab expands a trigger word or moves to the next tab stop; Esc ends the
+        // snippet session and lets Esc do what it does otherwise too.
+        if matches!(event.logical_key, Key::Named(NamedKey::Escape)) && self.focus == Focus::Editor
+        {
+            self.escape_local_completion();
+        }
+        if self.local_tab_key(&event.logical_key) {
+            return;
+        }
 
         // Vim 模式开启时，编辑区的按键先交给 Vim 层，列表中的移动按键换成方向键；Vim 层不处理
         // 的按键继续按原有的顺序处理。
@@ -221,6 +230,7 @@ impl App {
             Focus::CommitMessage => self.on_key_commit_message(event, &base, cmd),
             Focus::CommitList => self.on_key_commit_list(event),
             Focus::Outline => self.outline_key(&event.logical_key),
+            Focus::Agent => self.on_key_agent(event, &base, cmd),
             Focus::LogFilter | Focus::LogBranchSearch => self.on_key_log_field(event, &base, cmd),
             Focus::GitPanel if self.log_active() => self.log_key(&event.logical_key),
             Focus::GitPanel => {}

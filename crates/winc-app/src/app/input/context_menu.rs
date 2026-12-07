@@ -77,6 +77,8 @@ pub enum MenuButton {
     LastCommit,
     /// 文件树工具栏收起按钮以后的「⋯」。
     TreeMore,
+    /// The theme toggle in the unified title bar.
+    Appearance,
     /// 标签栏无法容纳全部标签时显示在最右端的「⌄」。
     TabList,
     /// 编辑区有终端时标签栏的「+」：新建文件或终端。
@@ -286,6 +288,7 @@ pub enum MenuCommand {
     /// 列出当前文档的全部书签。
     ListBookmarks,
     Format,
+    AddToAgent,
     FormatSelection,
     Fix,
     /// 编辑区菜单「比较」中的一项：把整篇文档与剪贴板中的文字比较。
@@ -311,6 +314,8 @@ pub enum MenuCommand {
     Locale(usize),
     /// 「首次设置」中「主题」菜单的一项：深色（`true`）或浅色主题列表中的序号（从 0 起）。
     NamedTheme(bool, usize),
+    /// An entry of the unified title bar's theme menu: follow the system, light or dark.
+    Appearance(winc_config::ThemeChoice),
     /// 设置中「空白符」菜单的一项，参数为
     /// [`RenderWhitespace::ALL`](winc_config::RenderWhitespace::ALL) 中的序号（从 0 起）。
     Whitespace(usize),
@@ -1015,6 +1020,9 @@ impl MenuCommand {
             MenuCommand::SmoothCaret(i) => winc_config::SmoothCaret::ALL
                 .get(i)
                 .map_or("", |&choice| crate::layout::smooth_caret_label(choice)),
+            MenuCommand::Appearance(winc_config::ThemeChoice::Auto) => t!("settings-theme-auto"),
+            MenuCommand::Appearance(winc_config::ThemeChoice::Light) => t!("settings-theme-light"),
+            MenuCommand::Appearance(winc_config::ThemeChoice::Dark) => t!("settings-theme-dark"),
             MenuCommand::Locale(i) => winc_i18n::LocaleChoice::ALL
                 .get(i)
                 .map_or("", |&choice| crate::layout::locale_label(choice)),
@@ -1066,6 +1074,7 @@ impl MenuCommand {
             MenuCommand::RemoveBookmark => t!("menu-remove-bookmark"),
             MenuCommand::ListBookmarks => t!("cmd-list-bookmarks"),
             MenuCommand::Format => t!("cmd-format"),
+            MenuCommand::AddToAgent => t!("cmd-add-to-agent"),
             MenuCommand::CompareWithClipboard => t!("menu-compare-with-clipboard"),
             MenuCommand::CompareSelectionWithClipboard => {
                 t!("menu-compare-selection-with-clipboard")
@@ -1175,6 +1184,7 @@ impl MenuCommand {
             MenuCommand::AddBookmark | MenuCommand::RemoveBookmark => Action::ToggleBookmark,
             MenuCommand::ListBookmarks => Action::ListBookmarks,
             MenuCommand::Format => Action::Format,
+            MenuCommand::AddToAgent => Action::AddToAgent,
             MenuCommand::FormatSelection => Action::FormatSelection,
             MenuCommand::Fix => Action::Fix,
             MenuCommand::CompareWithClipboard | MenuCommand::CompareSelectionWithClipboard => {
@@ -1281,6 +1291,8 @@ pub enum MenuTarget {
     Locale,
     /// 「首次设置」中的「主题」：深色（`true`）或浅色主题的列表。
     NamedTheme(bool),
+    /// The theme toggle in the unified title bar: Light, Dark or Auto.
+    Appearance,
     /// 设置的编辑器页中的「空白符」。
     Whitespace,
     /// 设置中的括号对引导线，`Setting::BracketGuides` 为竖向、`BracketGuidesHorizontal` 为横向。

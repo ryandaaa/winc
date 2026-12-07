@@ -428,3 +428,5 @@ cmd-group-tree = File Tree
 cmd-group-view = View
 
 cmd-clear-recent = Clear Recent
+cmd-toggle-agent = Toggle Agent Panel
+cmd-add-to-agent = Add Selection to Agent

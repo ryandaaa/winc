@@ -94,6 +94,27 @@ pub enum TokenKind {
     Warning,
     /// 表格（CSV、TSV）中分列的字符，颜色较淡（见 [`crate::columns`]）。
     Separator,
+    /// A bracket at nesting level 0, 4, 8… for rainbow brackets. The lexer never produces the
+    /// `Bracket*` kinds; the editor adds them when drawing.
+    Bracket0,
+    /// A bracket at nesting level 1, 5, 9…
+    Bracket1,
+    /// A bracket at nesting level 2, 6, 10…
+    Bracket2,
+    /// A bracket at nesting level 3, 7, 11…
+    Bracket3,
+}
+
+impl TokenKind {
+    /// The rainbow bracket kind for nesting `level`.
+    pub fn bracket(level: u32) -> TokenKind {
+        match level % 4 {
+            0 => TokenKind::Bracket0,
+            1 => TokenKind::Bracket1,
+            2 => TokenKind::Bracket2,
+            _ => TokenKind::Bracket3,
+        }
+    }
 }
 
 /// 行内需要着色的一段文本。

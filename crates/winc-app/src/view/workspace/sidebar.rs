@@ -83,6 +83,12 @@ fn draw_project_header(app: &mut App, frame: &mut Frame<'_>) {
         let name_right = (bar.left + bar.project_full() + 8.0)
             .min(only_more)
             .max(bar.left + bar.name_offset() + TREE_NAME_MIN);
+        // Under the unified title bar only New File and New Folder stay out; the rest go to "⋯".
+        let name_right = if app.unified_title_bar() {
+            name_right.max(header.right() - 8.0 - 3.0 * (BUTTON_SMALL + BUTTON_GAP) + BUTTON_GAP)
+        } else {
+            name_right
+        };
         tree_tools(header, name_right)
     } else {
         (Vec::new(), None)
@@ -122,6 +128,8 @@ pub(in crate::view) struct ContextBar {
     project: String,
     /// 打开了目录（可以绘制徽章，名称用正文色）。
     opened: bool,
+    /// Whether to draw the project badge (hidden under the unified title bar).
+    badge: bool,
     /// 项目按钮的左边。
     left: f32,
     /// 项目名完整显示时的文字宽度。
@@ -146,6 +154,7 @@ impl ContextBar {
         ContextBar {
             project,
             opened,
+            badge: opened && !app.unified_title_bar(),
             left: app.layout.sidebar_header.x + 8.0,
             project_w,
             unsaved,
@@ -155,7 +164,7 @@ impl ContextBar {
     /// 项目名文字相对项目按钮左边的偏移：打开了目录时让出徽章（徽章一直在，名字放不下时
     /// 截名字，不省徽章），否则留 6。
     fn name_offset(&self) -> f32 {
-        if self.opened { BADGE_ROOM } else { 6.0 }
+        if self.badge { BADGE_ROOM } else { 6.0 }
     }
 
     /// 「未保存」标注的宽度，含与项目名之间的间隔。
@@ -212,7 +221,7 @@ pub(super) fn draw_context_bar(app: &mut App, frame: &mut Frame<'_>, bar: &Conte
         app.pointer.hover == Hover::ProjectName,
         open,
     );
-    if bar.opened {
+    if bar.badge {
         draw_badge(app, frame, badge_rect, &bar.project, clip);
     }
     let color = if bar.opened { p.text } else { p.text_muted };

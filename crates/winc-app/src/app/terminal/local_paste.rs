@@ -99,7 +99,7 @@ impl App {
 
 /// 返回存放图片的目录：系统临时目录下的 `winc/paste`。Windows 的临时目录位于用户目录中，只有
 /// 本人可以访问。
-fn paste_dir() -> PathBuf {
+pub(in crate::app) fn paste_dir() -> PathBuf {
     #[cfg(test)]
     if let Some(dir) = DIR.lock().unwrap().clone() {
         return dir;
@@ -115,7 +115,7 @@ fn paste_dir() -> PathBuf {
 /// # Errors
 ///
 /// 剪贴板中的像素数据无法编码、目录无法创建或写入失败时返回对应的错误。
-pub(super) fn save(dir: &Path, image: ClipImage) -> io::Result<PathBuf> {
+pub(in crate::app) fn save(dir: &Path, image: ClipImage) -> io::Result<PathBuf> {
     let png = image
         .into_png()
         .ok_or_else(|| io::Error::other(t!("terminal-upload-no-image")))?;

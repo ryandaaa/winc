@@ -8,6 +8,9 @@ impl App {
     /// 时返回 `None`。
     pub(super) fn panel_hover_at(&self, x: f32, y: f32) -> Option<Hover> {
         let sidebar = self.layout.sidebar;
+        if let Some(hover) = self.agent_hover_at(x, y) {
+            return Some(hover);
+        }
         if self.outline_tab_shown() && self.layout.outline.contains(x, y) {
             return Some(hit(&self.hits.outline, x, y).map_or(Hover::None, Hover::Outline));
         }
@@ -344,6 +347,9 @@ impl App {
     /// 是否已处理对侧栏顶部切换按钮、搜索面板或大纲（含编辑区右侧的大纲）的点击。
     pub(super) fn click_panel(&mut self, x: f32, y: f32) -> bool {
         let sidebar = self.layout.sidebar;
+        if self.click_agent(x, y) {
+            return true;
+        }
         if self.outline_tab_shown() && self.layout.outline.contains(x, y) {
             self.click_outline(x, y);
             return true;

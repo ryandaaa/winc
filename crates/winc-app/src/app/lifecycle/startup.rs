@@ -68,6 +68,8 @@ impl App {
             theme_choice,
             state: State::default(),
             lsp: Default::default(),
+            local: Default::default(),
+            agent: Default::default(),
             backup: backup::BackupState::default(),
             opened_terminal: None,
             one_off: Default::default(),

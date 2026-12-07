@@ -146,6 +146,9 @@ impl SettingsPage {
                     interface.push(S::SmoothScrolling);
                 } else {
                     interface.push(S::SystemTitleBar);
+                    if cfg!(target_os = "linux") {
+                        interface.push(S::UnifiedTitleBar);
+                    }
                 }
                 vec![
                     group(t!("settings-group-theme"), {
@@ -218,6 +221,7 @@ impl SettingsPage {
                         S::BracketGuides,
                         S::BracketGuidesHorizontal,
                         S::HighlightActiveBracketPair,
+                        S::RainbowBrackets,
                     ],
                 ),
                 group(
@@ -503,9 +507,12 @@ impl Setting {
             S::Theme | S::LightTheme | S::DarkTheme | S::UiFont | S::UiSize | S::FontWeight => {
                 SettingsPage::Appearance
             }
-            S::Zoom | S::StatusBar | S::Animations | S::SmoothScrolling | S::SystemTitleBar => {
-                SettingsPage::Appearance
-            }
+            S::Zoom
+            | S::StatusBar
+            | S::Animations
+            | S::SmoothScrolling
+            | S::SystemTitleBar
+            | S::UnifiedTitleBar => SettingsPage::Appearance,
             S::BackgroundImage
             | S::BackgroundFit
             | S::BackgroundOpacity
@@ -526,9 +533,10 @@ impl Setting {
             S::Minimap | S::StickyScroll | S::RenderWhitespace | S::RenderLineEndings => {
                 SettingsPage::Editor
             }
-            S::BracketGuides | S::BracketGuidesHorizontal | S::HighlightActiveBracketPair => {
-                SettingsPage::Editor
-            }
+            S::BracketGuides
+            | S::BracketGuidesHorizontal
+            | S::HighlightActiveBracketPair
+            | S::RainbowBrackets => SettingsPage::Editor,
             S::UnsavedChanges => SettingsPage::Editor,
             S::WholeLines | S::CursorStyle | S::SmoothCaret => SettingsPage::Editor,
             S::CursorBlinking | S::DragAndDrop | S::AutoPair(_) => SettingsPage::Editor,

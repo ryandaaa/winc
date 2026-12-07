@@ -355,6 +355,7 @@ impl App {
     ///
     /// 窗口尺寸、面板宽度、标签或预览状态变化后调用；面板跟着焦点关闭也在这一步完成。
     pub(crate) fn relayout(&mut self) {
+        self.sync_unified_title_row();
         self.sync_editor_terminal_focus();
         self.track_recent_tabs();
         self.note_terminal_tab_position();
@@ -411,8 +412,13 @@ impl App {
         // ⌘P 面板高度随结果数变化：至少一行（显示「正在整理文件…」「没有匹配」），最多
         // `PICKER_MAX_ROWS` 行，且不能延伸到状态栏。
         let picker_rows = if self.overlays.picker.open {
-            let room =
-                (h - status_height - TOP_BAR_END - BAR_HEIGHT - 2.0 * PICKER_PAD - 16.0).max(0.0);
+            let room = (h
+                - status_height
+                - crate::layout::top_bar_end()
+                - BAR_HEIGHT
+                - 2.0 * PICKER_PAD
+                - 16.0)
+                .max(0.0);
             let most = ((room / PICKER_ROW).floor() as usize).clamp(1, PICKER_MAX_ROWS);
             self.overlays.picker.hits.len().clamp(1, most)
         } else {
@@ -436,6 +442,7 @@ impl App {
         self.place_git_panel();
         self.place_terminal();
         self.place_docked_outline();
+        self.place_agent();
         self.place_window_controls();
         self.place_panes();
         // 编辑区宽度已定：合并提交的审阅按它决定显示三栏还是两栏差异，之后的排布按结果进行。

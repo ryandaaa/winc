@@ -69,7 +69,9 @@ pub(in crate::view) fn draw_change_popup(app: &mut App, frame: &mut Frame<'_>) {
     };
     // 说明下方内容所属的版本；新增的块没有原内容，说明该内容不在基准中。
     let saved = app.git.changes.against_saved(popup.doc);
+    let agent = app.git.changes.against_agent(popup.doc);
     let note = match (hunk.old.is_empty(), saved, app.git.changes.short_head()) {
+        _ if agent => t!("agent-change-note").to_owned(),
         (true, true, _) => t!("git-change-popup-not-saved").to_owned(),
         (true, false, _) => t!("git-change-popup-not-in-head").to_owned(),
         (false, true, _) => t!("git-change-popup-saved").to_owned(),
@@ -165,6 +167,7 @@ pub(in crate::view) fn draw_change_popup(app: &mut App, frame: &mut Frame<'_>) {
             ChangeTarget::Previous => icons::chevron(frame, c, 8.0, Direction::Up, color, card),
             ChangeTarget::Next => icons::chevron(frame, c, 8.0, Direction::Down, color, card),
             ChangeTarget::Revert => icons::rollback(frame, c, color, card),
+            ChangeTarget::Keep => icons::check(frame, c, 9.0, color, card),
             ChangeTarget::ShowDiff => icons::compare(frame, c, color, card),
             ChangeTarget::Close => icons::close(frame, c, 7.0, color, card),
         }
@@ -181,6 +184,9 @@ pub(in crate::view) fn draw_change_popup(app: &mut App, frame: &mut Frame<'_>) {
     divider(frame, &mut right);
     button(frame, &mut right, ChangeTarget::ShowDiff);
     button(frame, &mut right, ChangeTarget::Revert);
+    if app.git.changes.against_agent(popup.doc) {
+        button(frame, &mut right, ChangeTarget::Keep);
+    }
     divider(frame, &mut right);
     button(frame, &mut right, ChangeTarget::Next);
     button(frame, &mut right, ChangeTarget::Previous);

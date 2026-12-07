@@ -40,6 +40,8 @@ pub enum StatusItem {
     GitPanel,
     /// 连接远端主机的按钮（远程模块开着时在终端开关左边）：点击打开主机面板。
     Remote,
+    /// The agent panel button (always shown, left of the panel buttons).
+    Agent,
     /// 设置按钮（始终在最右边）：点击打开设置。
     Settings,
     /// 后台检查找到了新版本：点击打开更新窗口。
@@ -74,6 +76,9 @@ impl App {
         }
         if item == StatusItem::GitPanel {
             return self.click_git_panel_button();
+        }
+        if item == StatusItem::Agent {
+            return self.click_agent_button();
         }
         if item == StatusItem::Remote {
             return self.open_remote_picker();
@@ -124,6 +129,7 @@ impl App {
                 | StatusItem::Terminal
                 | StatusItem::OtherTerminal
                 | StatusItem::GitPanel
+                | StatusItem::Agent
                 | StatusItem::Remote
                 | StatusItem::Notices
                 | StatusItem::Settings

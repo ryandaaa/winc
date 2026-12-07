@@ -484,6 +484,13 @@ impl App {
             MenuTarget::NamedTheme(dark) => (0..self.themes.list(*dark).len())
                 .map(|i| MenuEntry::Item(MenuCommand::NamedTheme(*dark, i), true))
                 .collect(),
+            MenuTarget::Appearance => [
+                winc_config::ThemeChoice::Light,
+                winc_config::ThemeChoice::Dark,
+                winc_config::ThemeChoice::Auto,
+            ]
+            .map(|c| MenuEntry::Item(MenuCommand::Appearance(c), true))
+            .to_vec(),
             MenuTarget::Whitespace => whitespace_menu(),
             MenuTarget::BracketGuides(setting) => bracket_guides_menu(*setting),
             MenuTarget::VimClipboard => vim_clipboard_menu(),
@@ -1232,6 +1239,7 @@ impl App {
                 | MenuTarget::LatexProblems
                 | MenuTarget::Locale
                 | MenuTarget::NamedTheme(_)
+                | MenuTarget::Appearance
                 | MenuTarget::Whitespace
                 | MenuTarget::BracketGuides(_)
                 | MenuTarget::VimClipboard
