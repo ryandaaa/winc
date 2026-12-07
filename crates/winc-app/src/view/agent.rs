@@ -35,7 +35,7 @@ pub(in crate::view) fn draw_agent(app: &mut App, frame: &mut Frame<'_>) -> Optio
     caret
 }
 
-/// No agent yet: a mark, what the panel is for, how `/` and `@` help, and recent conversations.
+/// No agent yet: what the panel is for, how `/` and `@` help, and recent conversations.
 /// The block sits a little above the middle; with history it starts higher.
 fn draw_empty(app: &App, frame: &mut Frame<'_>, feed: Rect, hits: &mut Vec<(Rect, AgentHit)>) {
     let p = &*app.palette;
@@ -60,12 +60,6 @@ fn draw_empty(app: &App, frame: &mut Frame<'_>, feed: Rect, hits: &mut Vec<(Rect
         };
     let mut top = (feed.y + (feed.h - block) * 0.4).max(feed.y + 16.0);
     let cx = feed.x + feed.w / 2.0;
-
-    // The mark: the sparkle on a soft accent tile.
-    let tile = Rect::new(cx - 20.0, top, 40.0, 40.0);
-    frame.rect_clipped(tile, 10.0, p.accent.alpha(0.14), feed);
-    icons::sparkle(frame, center(tile), p.accent, feed);
-    top += 40.0 + 16.0;
 
     let centered = |frame: &mut Frame<'_>, size: f32, text: &str, color, y: f32| {
         let text = ellipsize(frame, text, size, width);
