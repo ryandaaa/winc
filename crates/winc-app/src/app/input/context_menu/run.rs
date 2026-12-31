@@ -302,6 +302,11 @@ impl App {
                     self.settings_toggle_skip(language.id);
                 }
             }
+            MenuTarget::Appearance => {
+                if let MenuCommand::Appearance(choice) = command {
+                    self.set_theme_choice(choice);
+                }
+            }
             MenuTarget::NamedTheme(_) => {
                 if let MenuCommand::NamedTheme(dark, i) = command
                     && i < self.themes.list(dark).len()
@@ -833,6 +838,7 @@ impl App {
             MenuCommand::Paste => self.paste(),
             MenuCommand::PastePlain => self.paste_plain(),
             MenuCommand::Format => self.format_active(),
+            MenuCommand::AddToAgent => self.add_selection_to_agent(),
             MenuCommand::FormatSelection => self.format_selection(),
             MenuCommand::Fix => self.fix_active(),
             MenuCommand::CompareWithClipboard | MenuCommand::CompareSelectionWithClipboard => {

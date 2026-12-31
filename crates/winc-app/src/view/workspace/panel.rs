@@ -961,6 +961,18 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
             let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
             Some((rect, crate::view::status::update_tooltip(app)?))
         }
+        Hover::Agent(hit @ crate::app::agent::AgentHit::Usage) => {
+            let rect = app.agent.hits.iter().find(|(_, h)| *h == hit)?.0;
+            let label = crate::view::agent::usage_label(app.agent.agent.as_ref()?)?;
+            Some((rect, t!("agent-context", usage = label)))
+        }
+        Hover::Status(item @ crate::app::StatusItem::Agent) => {
+            let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
+            Some((
+                rect,
+                with_key(t!("cmd-toggle-agent"), Some(Action::ToggleAgent)),
+            ))
+        }
         Hover::Status(item @ crate::app::StatusItem::Settings) => {
             let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
             Some((rect, with_key(t!("cmd-settings"), Some(Action::Settings))))
@@ -1178,6 +1190,7 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
                     t!("workspace-tip-next-change"),
                     Some(Action::NextDifference),
                 ),
+                ChangeTarget::Keep => t!("agent-keep-change").to_owned(),
                 ChangeTarget::Revert => with_key(
                     t!("workspace-tip-revert-change"),
                     Some(Action::GitRevertChange),

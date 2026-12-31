@@ -49,7 +49,7 @@ use winc_pty::protocol::{Event, FromHelper, MAGIC, Modes, Size, Theme, ToHelper,
 
 use super::animation::{Clock, SIDEBAR_ANIMATION};
 use super::{App, CloseRequest, Focus, UserEvent};
-use crate::theme::{Palette, TOP_BAR, TOP_BAR_END};
+use crate::theme::{Palette, TOP_BAR};
 
 pub(crate) use blocks::{ErrorNav, format_duration};
 pub(crate) use docks::{Dock, DockState};
@@ -461,7 +461,7 @@ pub(crate) fn insert_pane(tabs: &mut Vec<TermTab>, index: usize, tab: TermTab) {
 /// 面板标签栏的高度（逻辑像素）：`card` 从顶栏那一行开始时（面板在右边）用 `TOP_BAR`，
 /// 使终端标签和文件标签排在同一行；面板在下面时用 `HEADER`。
 pub(crate) fn header_height(card: Rect) -> f32 {
-    if card.y < TOP_BAR_END {
+    if card.y < crate::layout::top_bar_end() {
         TOP_BAR
     } else {
         HEADER

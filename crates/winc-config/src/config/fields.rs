@@ -352,6 +352,7 @@ const EDITOR: &[Field] = &[
         },
     },
     bool_field!("highlightActiveBracketPair", highlight_active_bracket_pair),
+    bool_field!("rainbowBrackets", rainbow_brackets),
     bool_field!("smoothScrolling", smooth_scrolling),
     Field {
         key: "smoothCaretMovement",
@@ -422,6 +423,7 @@ const EDITOR: &[Field] = &[
 const UI: &[Field] = &[
     string_field!("font", ui_font),
     bool_field!("animations", ui_animations),
+    bool_field!("unifiedTitleBar", ui_unified_title_bar),
     Field {
         key: "size",
         read: |config, value, name, problems| {

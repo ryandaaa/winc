@@ -62,6 +62,7 @@ impl Setting {
             Setting::Theme => SettingControl::Themes,
             Setting::LightTheme | Setting::DarkTheme => SettingControl::ThemeList,
             Setting::SystemTitleBar
+            | Setting::UnifiedTitleBar
             | Setting::HotExit
             | Setting::ConfirmClose
             | Setting::QuitOnLastWindowClose
@@ -86,6 +87,7 @@ impl Setting {
             | Setting::UnsavedChanges
             | Setting::RenderLineEndings
             | Setting::HighlightActiveBracketPair
+            | Setting::RainbowBrackets
             | Setting::CursorBlinking
             | Setting::EditorLigatures
             | Setting::ItalicComments

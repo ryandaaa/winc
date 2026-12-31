@@ -632,3 +632,47 @@ workspace-recent-clear-title = Clear Recent?
 workspace-recent-clear-detail = Only recent records will be removed. Files and folders on disk will stay as they are.
 workspace-recent-more = More…
 workspace-recent-remote = { $name } ({ $host })
+workspace-crumb-unsaved = [unsaved]
+
+## Agent panel
+agent-tab = Agent
+agent-empty-title = Work with a coding agent
+agent-empty-detail = Ask it to explain, change or run your code.
+agent-start-failed = Could not start { $command }: { $error }
+agent-save-failed = The file could not be saved
+agent-review-before = Before
+agent-review-after = Agent
+agent-review-title = { $name } (agent changes)
+agent-placeholder = Message the agent, @path to attach a file
+agent-starting = Starting { $name }…
+agent-thinking = Thinking
+agent-review = Review
+agent-accept = Accept
+agent-reject = Reject
+agent-accept-all = Accept all
+agent-changes = { $count ->
+    [one] 1 file changed
+   *[other] { $count } files changed
+}
+agent-plan = Plan
+agent-exit-code = exit code { $code }
+agent-awaiting-review = awaiting review
+agent-stopped = The agent stopped
+agent-history = Recent
+agent-ago-now = now
+agent-ago-minutes = { $n }m ago
+agent-ago-hours = { $n }h ago
+agent-ago-days = { $n }d ago
+agent-sign-in-title = Sign in to { $name }
+agent-sign-in-detail = Choose how to sign in. Your conversation starts once you are signed in.
+agent-sign-in-retry = I have signed in, continue
+agent-context = Context: { $usage } tokens
+agent-hint-commands = Commands
+agent-hint-files = Files
+agent-no-commands = No commands yet
+agent-no-commands-detail = They show once the agent starts
+agent-done = The agent finished
+agent-asks = The agent asks: { $title }
+agent-queued = Queued, sends when the agent finishes
+agent-change-note = Before the agent's change
+agent-keep-change = Keep this change

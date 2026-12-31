@@ -147,6 +147,8 @@ pub enum Setting {
     BracketGuidesHorizontal,
     /// 用激活色高亮光标所在的括号对（`editor.highlightActiveBracketPair`）。
     HighlightActiveBracketPair,
+    /// Rainbow brackets and indent guides (`editor.rainbowBrackets`).
+    RainbowBrackets,
     /// 显示状态栏。
     StatusBar,
     /// 编辑器的标签按文件名加宽，不截短文件名。
@@ -241,6 +243,8 @@ pub enum Setting {
     Zoom,
     /// 用系统的标题栏和边框，而不是由应用在顶栏中绘制窗口按钮（macOS 以外的平台）。
     SystemTitleBar,
+    /// Unified title bar row on Linux (`ui.unifiedTitleBar`).
+    UnifiedTitleBar,
     /// 保存时格式化。
     FormatOnSave,
     /// 保存时修复问题。
@@ -473,6 +477,7 @@ impl Setting {
             S::BracketGuides => "editor.bracketPairGuides",
             S::BracketGuidesHorizontal => "editor.bracketPairGuidesHorizontal",
             S::HighlightActiveBracketPair => "editor.highlightActiveBracketPair",
+            S::RainbowBrackets => "editor.rainbowBrackets",
             S::StatusBar => "editor.statusBar",
             S::FullTabNames => "editor.fullTabNames",
             S::CloseTabOnDoubleClick => "editor.closeTabOnDoubleClick",
@@ -491,6 +496,7 @@ impl Setting {
             S::Zoom => "ui.zoom",
             S::Animations => "ui.animations",
             S::SystemTitleBar => "ui.titleBarStyle",
+            S::UnifiedTitleBar => "ui.unifiedTitleBar",
             S::BackgroundImage => "ui.backgroundImage",
             S::BackgroundFit => "ui.backgroundFit",
             S::BackgroundOpacity => "ui.backgroundOpacity",
@@ -603,6 +609,7 @@ impl Setting {
             Setting::FontWeight => t!("settings-font-weight"),
             Setting::Zoom => t!("settings-ui-zoom"),
             Setting::SystemTitleBar => t!("settings-system-title-bar"),
+            Setting::UnifiedTitleBar => t!("settings-unified-title-bar"),
             Setting::EditorFont => t!("settings-editor-font"),
             Setting::EditorSize => t!("settings-editor-size"),
             Setting::EditorLineHeight => t!("settings-editor-line-height"),
@@ -644,6 +651,7 @@ impl Setting {
             Setting::BracketGuides => t!("settings-bracket-guides"),
             Setting::BracketGuidesHorizontal => t!("settings-bracket-guides-horizontal"),
             Setting::HighlightActiveBracketPair => t!("settings-highlight-active-bracket-pair"),
+            Setting::RainbowBrackets => t!("settings-rainbow-brackets"),
             Setting::EditorRulers => t!("settings-editor-rulers"),
             Setting::StatusBar => t!("settings-status-bar"),
             Setting::FullTabNames => t!("settings-full-tab-names"),
@@ -784,6 +792,7 @@ impl Setting {
         }
         let text = match self {
             Setting::SystemTitleBar => Some(t!("settings-system-title-bar-desc")),
+            Setting::UnifiedTitleBar => Some(t!("settings-unified-title-bar-desc")),
             Setting::Zoom => Some(t!("settings-ui-zoom-desc")),
             Setting::AutoSave => Some(t!("settings-auto-save-desc")),
             Setting::HotExit => Some(t!("settings-hot-exit-desc")),
@@ -828,6 +837,7 @@ impl Setting {
             Setting::HighlightActiveBracketPair => {
                 Some(t!("settings-highlight-active-bracket-pair-desc"))
             }
+            Setting::RainbowBrackets => Some(t!("settings-rainbow-brackets-desc")),
             Setting::EditorRulers => Some(t!("settings-editor-rulers-desc")),
             Setting::StatusBar => Some(t!("settings-status-bar-desc")),
             Setting::FullTabNames => Some(t!("settings-full-tab-names-desc")),

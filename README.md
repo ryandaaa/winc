@@ -49,6 +49,7 @@ Measured on macOS; results vary with hardware and system load.
 | --- | --- |
 | Editing | Multiple cursors, find and replace, split panes, native input methods, smooth scrolling in gigabyte-sized files, and a Vim mode that also works in previews, the file tree, and Git logs |
 | Syntax | Highlighting for common programming, markup, data, and configuration languages, with lightweight go-to-definition and find usages that need no language server |
+| Completion | Java completion without a language server, from the JDK's own class files (`rt.jar` on JDK 8, `jmods` or `ct.sym` later), the project's sources and its Maven or Gradle jars: members with generics, chained calls, auto-imports; snippets with tab stops (`psvm`, `sout`, `fori`…) in any language, extendable with VS Code snippet files — see [docs/COMPLETION.md](./docs/COMPLETION.md) |
 | Formatting | Whole-file formatting through rustfmt, Prettier, Black, Ruff, gofmt, and other external tools |
 | Preview | Markdown with math and Mermaid diagrams, images, SVG, PDF and LaTeX (macOS and Windows), Word documents, and spreadsheets, with the source one click away |
 | Git | Side-by-side diffs with word-level highlights, all uncommitted changes in one tab, staging by hunk, committing selected lines, push, a commit graph, and blame |

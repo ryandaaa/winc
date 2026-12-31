@@ -67,6 +67,10 @@ pub struct Config {
     ///
     /// 写成 `"custom"` 或没写时，窗口按钮在 winc 的顶栏中绘制。只影响 macOS 以外的平台。
     pub ui_native_title_bar: Option<bool>,
+    /// Whether to add a unified title bar row on Linux (`"ui.unifiedTitleBar"`): window buttons
+    /// on the left, a breadcrumb in the middle and a theme toggle on the right. Off by default;
+    /// only used while the app draws its own title bar.
+    pub ui_unified_title_bar: Option<bool>,
     /// 是否播放界面的过渡动画（面板、弹出层、列表的变化）。
     ///
     /// 没写时跟随系统的「减弱动态效果」设置；系统没有该设置或未读取时为是。
@@ -158,6 +162,8 @@ pub struct Config {
     pub bracket_pair_guides_horizontal: Option<BracketGuides>,
     /// 是否用更深的激活色高亮光标所在的括号对，默认为是。
     pub highlight_active_bracket_pair: Option<bool>,
+    /// Colour brackets and indent guides by nesting level (`editor.rainbowBrackets`), default off.
+    pub rainbow_brackets: Option<bool>,
     /// 差异单栏显示：新旧内容上下排列，默认为否（左右并排）。
     pub diff_inline: Option<bool>,
     /// 差异中较长的未更改内容折叠为一行，默认为是；关闭后差异打开时就是全部展开的。

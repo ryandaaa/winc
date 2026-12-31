@@ -1,0 +1,25 @@
+[package]
+name = "winc-complete"
+description = "Completion without a language server: snippets with tab stops, and Java completion from the JDK's class files and the project's sources."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+# User snippet files (VS Code format, JSONC) and the user configuration folder.
+winc-config.workspace = true
+# Deflate inside jar files; already in the dependency tree.
+miniz_oxide.workspace = true
+# Walk the project for `.java` sources and jars, honouring `.gitignore`.
+ignore.workspace = true
+# Read Maven `pom.xml` dependencies.
+roxmltree.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

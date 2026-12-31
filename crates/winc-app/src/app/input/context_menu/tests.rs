@@ -192,7 +192,8 @@ fn menus_depend_on_what_was_clicked() {
             (Cut, true),
             (Copy, true),
             (Paste, true),
-            (CopyReference, true)
+            (CopyReference, true),
+            (AddToAgent, true)
         ]
     );
     assert_eq!(
@@ -208,7 +209,8 @@ fn menus_depend_on_what_was_clicked() {
             (Cut, false),
             (Copy, true),
             (Paste, false),
-            (CopyReference, true)
+            (CopyReference, true),
+            (AddToAgent, false)
         ]
     );
     // 有选区时多一项「格式化选中部分」。

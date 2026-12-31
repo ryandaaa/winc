@@ -391,6 +391,22 @@ impl Brackets {
         }
     }
 
+    /// Returns the column (character index) and nesting level of every bracket on `line`, in
+    /// order; brackets without a partner are left out.
+    pub fn on_line(&self, line: usize) -> impl Iterator<Item = (usize, u32)> + '_ {
+        let start = self.line_first.get(line).copied().unwrap_or(NONE);
+        let end = self.line_first.get(line + 1).copied().unwrap_or(NONE);
+        let range = if start == NONE || end == NONE {
+            0..0
+        } else {
+            start as usize..end as usize
+        };
+        self.brackets[range]
+            .iter()
+            .filter(|b| b.partner != NONE)
+            .map(|b| (b.col as usize, b.level))
+    }
+
     /// 返回开括号 `open` 所属括号对的引导线；没有配对时为 `None`。
     pub fn guide(&self, open: u32) -> Option<Guide> {
         let bracket = self.brackets.get(open as usize)?;

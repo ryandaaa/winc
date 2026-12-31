@@ -654,7 +654,7 @@ impl App {
             return;
         }
         if self.overlays.picker.anchor == GitAnchor::Compare {
-            let y = crate::theme::TOP_BAR_END + 16.0;
+            let y = crate::layout::top_bar_end() + 16.0;
             let room = (window.bottom() - 16.0 - y).max(chrome + PICKER_ROW);
             let w = GIT_PICKER_WIDTH.1.min(most);
             let h = height(chrome + list(room));
@@ -670,7 +670,7 @@ impl App {
                 return;
             };
             let bottom = item.y - GIT_PICKER_GAP;
-            let room = bottom - crate::theme::TOP_BAR_END;
+            let room = bottom - crate::layout::top_bar_end();
             let w = STATUS_PICKER_W.min(most);
             let h = height(chrome + list(room));
             let x = (item.right() - w).min(window.right() - 8.0 - w).max(8.0);

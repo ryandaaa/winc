@@ -68,9 +68,10 @@ impl App {
     ///
     /// 不由应用绘制标题栏或窗口全屏时为空矩形。
     pub(in crate::app) fn place_window_controls(&mut self) {
+        let unified = self.unified_title_bar();
         let l = &mut self.layout;
         l.controls = Rect::default();
-        if !self.window.controls || self.window.fullscreen {
+        if !self.window.controls || self.window.fullscreen || unified {
             return;
         }
         let top = ISLAND_MARGIN + (TOP_BAR - BUTTON) / 2.0;

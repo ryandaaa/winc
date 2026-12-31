@@ -43,6 +43,8 @@ pub(crate) enum Kind {
     Command,
     /// 语言服务器补全。
     LanguageServer,
+    /// Completion without a language server (Java, snippets).
+    Local,
 }
 
 /// 补全地址的状态。
@@ -76,6 +78,12 @@ impl App {
     /// 每帧绘制之前调用：光标在链接地址里输入时列出文件，离开地址时收起。
     pub(in crate::app) fn track_suggest(&mut self) {
         let now = self.editor.active().map(|d| (d.id, d.revision));
+        if let Some((id, _, Kind::Local)) = self.preview.markdown.suggest.at {
+            if now.is_some_and(|(active, _)| active == id) && self.focus == Focus::Editor {
+                return;
+            }
+            self.dismiss_local_completion();
+        }
         if let Some((id, _, Kind::LanguageServer)) = self.preview.markdown.suggest.at {
             if now.is_some_and(|(active, _)| active == id)
                 && self.editor.active().is_some_and(|doc| doc.lsp_attached())
@@ -125,7 +133,7 @@ impl App {
         let refiltered = old.is_some_and(|(query, _)| *query != basis.0);
         let mut unread = None;
         let hits = match kind {
-            Kind::LanguageServer => return,
+            Kind::LanguageServer | Kind::Local => return,
             Kind::Command => self.command_hits(&basis.0),
             Kind::Link(Target::Anchor) => self.heading_hits(&basis.0),
             Kind::Link(link) => match folder::split(&basis.0) {
@@ -273,6 +281,10 @@ impl App {
                     self.dismiss_lsp_completion();
                     return true;
                 }
+                if matches!(suggest.at, Some((_, _, Kind::Local))) {
+                    self.dismiss_local_completion();
+                    return true;
+                }
                 (suggest.at, suggest.dismissed) = (None, Some((id, start)));
             }
             _ => return false,
@@ -328,6 +340,10 @@ impl App {
             return;
         };
         let hit = hit.clone();
+        if let (Hit::LanguageServer(row), Some((_, _, Kind::Local))) = (&hit, suggest.at) {
+            self.accept_local_completion(row.index);
+            return;
+        }
         if let Hit::LanguageServer(row) = hit {
             self.accept_lsp_completion(row.index);
             return;

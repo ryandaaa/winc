@@ -569,6 +569,7 @@ impl App {
             | UserEvent::RemoteListed
             | UserEvent::FolderListed
             | UserEvent::LinkFolderListed
+            | UserEvent::JavaIndexed
             | UserEvent::WatcherStarted
             | UserEvent::FormatPlanned
             | UserEvent::ToolsPlanned
@@ -754,6 +755,7 @@ impl App {
             UserEvent::ShowHex(id) => self.show_hex_now(id),
             UserEvent::ImageReady => self.poll_images(),
             UserEvent::Terminal => self.poll_terminal(),
+            UserEvent::Agent => self.poll_agent(),
         }
     }
 
@@ -961,6 +963,7 @@ impl App {
         earliest(&mut wake, self.log_tick(now));
         earliest(&mut wake, self.definition_tick(now));
         earliest(&mut wake, self.lsp_feature_tick(now));
+        earliest(&mut wake, self.local_complete_tick(now));
 
         if let Some(at) = self.frame.next_frame {
             if now >= at {

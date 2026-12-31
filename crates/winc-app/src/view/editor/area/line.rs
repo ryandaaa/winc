@@ -280,6 +280,16 @@ impl Screen<'_> {
                 merged_tokens,
             );
         }
+        if self.app.config.rainbow_brackets == Some(true)
+            && let Some(brackets) = self.doc.brackets()
+        {
+            let end = first_col + row.chars.len();
+            let on_row = brackets
+                .on_line(row.line)
+                .filter(|&(col, _)| col >= first_col && col < end)
+                .map(|(col, level)| (col - first_col, level));
+            super::rainbow::overlay_brackets(tokens, on_row);
+        }
     }
 
     /// 返回位置 `pos` 在本行中的段号（从 0 起）和 x 坐标。
@@ -368,7 +378,10 @@ impl Screen<'_> {
                 .as_ref()
                 .is_some_and(|(at, lines)| *at == level && lines.contains(&row.line));
             let p = &*self.app.palette;
-            let color = if active {
+            let color = if self.app.config.rainbow_brackets == Some(true) {
+                let depth = level / self.indent_unit.max(1);
+                crate::theme::rainbow(p.dark, depth).alpha(if active { 0.8 } else { 0.3 })
+            } else if active {
                 p.indent_guide_active
             } else {
                 p.indent_guide
@@ -548,18 +561,28 @@ impl Screen<'_> {
     /// 参考线（`indent_guide`），激活色接近文字。
     fn bracket_guide_color(&self, level: u32, active: bool) -> Color {
         let p = &*self.app.palette;
-        let base = match level as usize % 6 {
+        let base = if self.app.config.rainbow_brackets == Some(true) {
+            crate::theme::rainbow(p.dark, level as usize)
+        } else {
+            self.bracket_base_color(level)
+        };
+        if active && self.app.highlight_active_bracket_pair() {
+            base.alpha(0.9)
+        } else {
+            base.alpha(if p.dark { 0.4 } else { 0.45 })
+        }
+    }
+
+    /// The bracket guide colour for `level` without rainbow brackets.
+    fn bracket_base_color(&self, level: u32) -> Color {
+        let p = &*self.app.palette;
+        match level as usize % 6 {
             0 => p.syntax_keyword,
             1 => p.syntax_builtin,
             2 => p.syntax_string,
             3 => p.syntax_number,
             4 => p.syntax_function,
             _ => p.syntax_property,
-        };
-        if active && self.app.highlight_active_bracket_pair() {
-            base.alpha(0.9)
-        } else {
-            base.alpha(if p.dark { 0.4 } else { 0.45 })
         }
     }
 

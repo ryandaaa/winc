@@ -537,7 +537,11 @@ impl App {
             ToggleMinimap => self.settings_toggle(crate::layout::Setting::Minimap),
             // 差异标签里在两侧的改动之间跳；普通文件里在行号栏标出的改动之间跳。
             LspHover => self.show_lsp_hover(),
-            LspComplete => self.show_lsp_completion(),
+            LspComplete => {
+                if !self.show_local_completion() {
+                    self.show_lsp_completion();
+                }
+            }
             LspCodeActions => self.show_lsp_actions(),
             LspRename => self.show_lsp_rename(),
             LspNextProblem | LspPreviousProblem => self.step_lsp_problem(action == LspNextProblem),
@@ -674,6 +678,8 @@ impl App {
             GitRevertChange => self.revert_change_at_caret(),
             ShowCommit => self.show_commit(),
             ShowOutline => self.show_outline(),
+            ToggleAgent => self.toggle_agent_panel(),
+            AddToAgent => self.add_selection_to_agent(),
             ToggleTerminal => self.toggle_terminal(),
             ToggleTerminalPanel => self.click_terminal_button(),
             ToggleOtherTerminalPanel => self.toggle_other_terminal_dock(),
